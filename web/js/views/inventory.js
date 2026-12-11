@@ -582,6 +582,7 @@ const FEATURE_GROUPS = [
       "consonantal",
       "sonorant",
       "continuant",
+      "strident",
       "nasal",
       "lateral",
       "trill",
@@ -595,6 +596,10 @@ const FEATURE_GROUPS = [
   {
     title: "Laryngeal",
     names: ["voice", "spread_glottis", "constricted_glottis"],
+  },
+  {
+    title: "Coronal",
+    names: ["distributed", "apical", "laminal"],
   },
   {
     title: "Vowel",
