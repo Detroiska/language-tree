@@ -4635,6 +4635,113 @@ equal(
   { out: "a" }
 );
 
+// ---- 4b: additive vowel-height tiers ------------------------------------
+// Legacy high/low/atr values are preserved per symbol, so the [+high] and
+// [+low] query sets are exactly the pre-4b sets; the new refinement flags
+// (near_high/close_mid/open_mid/near_low) isolate the vowel-chart rows.
+// ɜ/ɞ keep low=true as the documented legacy exception, and ʌ stays coded
+// at the mid tier so ə > [+back] still lands on it.
+const heightFlags = (sound) => {
+  const bundle = resolver.bundleFor(sound);
+  return [bundle.high, bundle.near_high, bundle.close_mid, bundle.open_mid, bundle.near_low, bundle.low];
+};
+equal("close vowels are high with no refinement", heightFlags("i"), [true, false, false, false, false, false]);
+equal("near-close vowels are high and near_high", heightFlags("ɪ"), [true, true, false, false, false, false]);
+equal("close-mid vowels carry close_mid", heightFlags("e"), [false, false, true, false, false, false]);
+equal("mid vowels carry no height flag", heightFlags("ə"), [false, false, false, false, false, false]);
+equal("open-mid vowels carry open_mid", heightFlags("ɛ"), [false, false, false, true, false, false]);
+equal("ɜ is open-mid and keeps its legacy low", heightFlags("ɜ"), [false, false, false, true, false, true]);
+equal("near-open vowels are low and near_low", heightFlags("æ"), [false, false, false, false, true, true]);
+equal("open vowels are low with no refinement", heightFlags("a"), [false, false, false, false, false, true]);
+equal(
+  "the legacy [+high] set is unchanged",
+  featureMembers(["i", "u", "ɪ", "ʊ", "ᵻ", "ɿ", "e", "ə", "ɛ", "ɜ", "æ", "a"], resolver, [
+    { kind: "bool", feature: "high", value: true },
+  ]),
+  ["i", "u", "ɪ", "ʊ", "ᵻ", "ɿ"]
+);
+equal(
+  "the legacy [+low] set is unchanged",
+  featureMembers(["a", "æ", "ɜ", "ɐ", "ɛ", "e", "i", "ə"], resolver, [
+    { kind: "bool", feature: "low", value: true },
+  ]),
+  ["a", "æ", "ɜ", "ɐ"]
+);
+equal(
+  "height refinements select the chart rows",
+  [
+    featureMembers(["i", "ɪ", "ᵻ", "e", "ə", "ɛ", "æ", "a"], resolver, [
+      { kind: "bool", feature: "near_high", value: true },
+    ]),
+    featureMembers(["i", "ɪ", "e", "o", "ə", "ɛ", "a"], resolver, [
+      { kind: "bool", feature: "close_mid", value: true },
+    ]),
+    featureMembers(["e", "ə", "ɛ", "œ", "ɜ", "ɔ", "æ", "a"], resolver, [
+      { kind: "bool", feature: "open_mid", value: true },
+    ]),
+    featureMembers(["ɛ", "æ", "ɐ", "a", "ɜ"], resolver, [
+      { kind: "bool", feature: "near_low", value: true },
+    ]),
+  ],
+  [["ɪ", "ᵻ"], ["e", "o"], ["ɛ", "œ", "ɜ", "ɔ"], ["æ", "ɐ"]]
+);
+equal(
+  "a [+high] delta raises a lax open-mid vowel to near-close",
+  featureDistance(applyFeatureTerms(resolver.bundleFor("ɛ"), [
+    { kind: "bool", feature: "high", value: true },
+  ]).bundle, resolver.bundleFor("ɪ")),
+  0
+);
+equal(
+  "a [+high] delta raises a tense close-mid vowel to close",
+  featureDistance(applyFeatureTerms(resolver.bundleFor("e"), [
+    { kind: "bool", feature: "high", value: true },
+  ]).bundle, resolver.bundleFor("i")),
+  0
+);
+equal(
+  "a [+low] delta lowers a tense close-mid vowel to open",
+  featureDistance(applyFeatureTerms(resolver.bundleFor("e"), [
+    { kind: "bool", feature: "low", value: true },
+  ]).bundle, resolver.bundleFor("a")),
+  0
+);
+equal(
+  "a [+low] delta lowers a lax central mid vowel to ɜ",
+  featureDistance(applyFeatureTerms(resolver.bundleFor("ə"), [
+    { kind: "bool", feature: "low", value: true },
+  ]).bundle, resolver.bundleFor("ɜ")),
+  0
+);
+equal(
+  "a raised diacritic shifts the height one tier closer",
+  heightFlags("e\u031D"),
+  [true, true, false, false, false, false]
+);
+equal(
+  "a lowered diacritic shifts the height one tier opener",
+  [heightFlags("e\u031E"), heightFlags("ɛ\u031E")],
+  [
+    [false, false, false, false, false, false],
+    [false, false, false, false, true, true],
+  ]
+);
+equal(
+  "raised/lowered at the chart edge clamp to the nearest tier",
+  [heightFlags("i\u031D"), heightFlags("a\u031E")],
+  [heightFlags("i"), heightFlags("a")]
+);
+equal(
+  "an old-shape vowel override migrates its height tier from the legacy bits",
+  (() => {
+    const lax = createFeatureResolver({
+      x: { ...defaultBundle(), syllabic: true, high: true, low: false, atr: false },
+    }).bundleFor("x");
+    return [lax.near_high, lax.close_mid, lax.open_mid, lax.near_low];
+  })(),
+  [true, false, false, false]
+);
+
 const lowFrontCtx = contextForInventory({
   consonants: makeChart(["Plosive"], ["Bilabial"], [["Plosive", "Bilabial", ["p"]]]),
   vowels: makeChart(
