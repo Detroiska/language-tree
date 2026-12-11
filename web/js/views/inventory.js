@@ -837,7 +837,14 @@ function openFeatureEditor(ctx, sound) {
         } else if (name === "close_mid") {
           if (value === "+") { setFeatureSelect("high", "-"); setFeatureSelect("low", "-"); setFeatureSelect("near_high", "-"); setFeatureSelect("open_mid", "-"); setFeatureSelect("near_low", "-"); }
         } else if (name === "open_mid") {
-          if (value === "+") { setFeatureSelect("high", "-"); setFeatureSelect("near_high", "-"); setFeatureSelect("close_mid", "-"); setFeatureSelect("near_low", "-"); }
+          if (value === "+") {
+            setFeatureSelect("high", "-"); setFeatureSelect("near_high", "-"); setFeatureSelect("close_mid", "-"); setFeatureSelect("near_low", "-");
+            // Open-mid clears low too — except the ɜ/ɞ pattern (lax,
+            // central), which keeps its legacy low.
+            const atr = root.querySelector('[data-feature="atr"]')?.value;
+            const central = root.querySelector('[data-feature="central"]')?.value;
+            if (!(atr === "-" && central === "+")) setFeatureSelect("low", "-");
+          }
         } else if (name === "high") {
           if (value === "+") { setFeatureSelect("low", "-"); setFeatureSelect("near_low", "-"); setFeatureSelect("close_mid", "-"); setFeatureSelect("open_mid", "-"); }
           else if (value === "-") setFeatureSelect("near_high", "-");

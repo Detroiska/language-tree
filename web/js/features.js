@@ -421,7 +421,10 @@ function canonicalizeBundle(input, explicit = null) {
       bundle.near_high = false;
       bundle.close_mid = false;
       bundle.near_low = false;
-      if (isBool(explicit, "low")) bundle.low = explicit.low;
+      // Open-mid is a tier with neither high nor low — except ɜ/ɞ, whose
+      // low is explicit in their curated construction and complete editor
+      // records. A partial [+open_mid] delta therefore clears inherited low.
+      bundle.low = isBool(explicit, "low") ? explicit.low : false;
     } else if (!complete && legacyTouched && vowelLike) {
       // Re-derive against the back/central values as the back/central block
       // below will leave them (an explicit [+back] clears central first),
@@ -910,11 +913,13 @@ const MODIFIER_DELTAS = {
   // More/less rounded are the relative spellings of ∓round.
   "\u0339": { round: true },
   "\u031C": { round: false },
+  // Linguolabial is articulated against the upper lip: its own place.
+  // Listed before the articulator diacritics so synthesis applies place
+  // first and the trio second (place=linguolabial + [+laminal] spells).
+  "\u033C": { place: "linguolabial" },
   // Apical/laminal diacritics set the whole coronal trio coherently.
   "\u033A": { apical: true, laminal: false, distributed: false },
   "\u033B": { apical: false, laminal: true, distributed: true },
-  // Linguolabial is articulated against the upper lip: its own place.
-  "\u033C": { place: "linguolabial" },
   // Raised/lowered are relative: applyModifier shifts the height tier by
   // one step instead of assigning an absolute value, so the static delta
   // is empty and synthesis does not spell with them (see applyModifier).
@@ -1445,11 +1450,15 @@ export function normalizeFeatureOverrides(raw) {
     if (!key || !bundle || typeof bundle !== "object" || Array.isArray(bundle)) continue;
     // Preserve unknown bundle keys for forward compatibility; normalized
     // feature values win over stale or malformed ones.
-    const normalized = normalizeBundle(bundle);
+    let normalized = normalizeBundle(bundle);
     // A pre-feat-4 bundle lacks the new keys entirely; fill those —
     // absence only, never an explicit value — from the curated derivation
     // of the symbol itself, so an overridden s stays [+strident] and an
-    // overridden ɿ stays [+apical] after migration.
+    // overridden ɿ stays [+apical] after migration. The fill can disagree
+    // with the bundle's own legacy fields (a postalveolar s, a high ɛ), so
+    // re-canonicalize against the original bundle as explicit: its place,
+    // high/low, and long win, while keys it never had keep the filled
+    // curated values. The result is a fixed point under a second load.
     const derived = deriveIpaFeatures(key);
     if (derived) {
       for (const name of FEAT4_FEATURES) {
@@ -1457,6 +1466,7 @@ export function normalizeFeatureOverrides(raw) {
           normalized[name] = derived[name];
         }
       }
+      normalized = canonicalizeBundle(normalized, bundle);
     }
     result[key] = { ...bundle, ...normalized };
   }

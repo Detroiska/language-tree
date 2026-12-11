@@ -5036,6 +5036,58 @@ equal(
   ["s"]
 );
 
+// Review fixes: a legacy override whose own fields disagree with the
+// curated symbol migrates from those fields, not from the curated bundle —
+// and the result is a fixed point under a second load.
+const customLegacyProject = ensureProject({
+  title: "Custom legacy overrides",
+  languages: [
+    {
+      id: "root",
+      name: "Root",
+      parentId: null,
+      inventory: defaultInventory(),
+      soundChanges: [],
+      allophony: [],
+      featureOverrides: {
+        s: { ...legacyBundleFor("s"), place: "postalveolar" },
+        ɛ: { ...legacyBundleFor("ɛ"), high: true },
+        "aˑ": { ...legacyBundleFor("aˑ"), long: false },
+      },
+      vocabulary: [],
+    },
+  ],
+});
+const customLegacyOverrides = customLegacyProject.languages[0].featureOverrides;
+equal(
+  "custom legacy fields win over the curated migration fill",
+  [
+    customLegacyOverrides.s.place,
+    customLegacyOverrides.s.distributed,
+    customLegacyOverrides.s.laminal,
+    customLegacyOverrides.s.apical,
+    customLegacyOverrides["ɛ"].high,
+    customLegacyOverrides["ɛ"].near_high,
+    customLegacyOverrides["ɛ"].open_mid,
+    customLegacyOverrides["aˑ"].half_long,
+    customLegacyOverrides["aˑ"].long,
+  ],
+  ["postalveolar", true, true, false, true, true, false, false, false]
+);
+equal(
+  "custom migrated overrides are a fixed point of a second load",
+  ensureProject(structuredClone(customLegacyProject)).languages[0].featureOverrides,
+  customLegacyOverrides
+);
+equal(
+  "an [+open_mid] delta clears an inherited low and lands on ɛ",
+  featureDistance(
+    applyFeatureTerms(resolver.bundleFor("æ"), [{ kind: "bool", feature: "open_mid", value: true }]).bundle,
+    resolver.bundleFor("ɛ")
+  ),
+  0
+);
+
 const lowFrontCtx = contextForInventory({
   consonants: makeChart(["Plosive"], ["Bilabial"], [["Plosive", "Bilabial", ["p"]]]),
   vowels: makeChart(
@@ -5238,6 +5290,11 @@ truthy(
 
 const laminalSurface = surfaceForForm("at", allophonyFor(["t > [+laminal]"]), "only");
 equal("allophony synthesizes the laminal diacritic", laminalSurface.text, "at\u033B");
+equal(
+  "allophony synthesizes linguolabial place under a laminal delta",
+  surfaceForForm("at", allophonyFor(["t > [place=linguolabial +laminal]"]), "only").text,
+  "at\u033C\u033B"
+);
 
 equal(
   "allophony synthesizes the half-long mark for a half-long target",
