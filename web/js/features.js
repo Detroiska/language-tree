@@ -100,7 +100,12 @@ export const FEATURE_DEFINITIONS = {
   central: { type: "boolean", label: "central" },
   round: { type: "boolean", label: "round" },
   atr: { type: "boolean", label: "ATR" },
+  // Length tiers (4c, additive): `long` stays the stored coarse boolean
+  // (half-long counts as long, as it always has); `half_long` and
+  // `extra_short` refine it. Overlong is not distinguished (aːː = aː).
   long: { type: "boolean", label: "long" },
+  half_long: { type: "boolean", label: "half-long" },
+  extra_short: { type: "boolean", label: "extra-short" },
 
   // Secondary articulation and other segment notes.
   rhotic: { type: "boolean", label: "rhotic" },
@@ -138,12 +143,14 @@ const FEATURE_ALIASES = {
   dor: "dorsal",
   rad: "radical",
   lng: "long",
+  hlong: "half_long",
+  xshort: "extra_short",
 };
 
 const DEFAULT_BOOLEAN_FEATURES = new Set([
   "syllabic", "consonantal", "sonorant", "continuant", "strident", "nasal", "lateral",
   "trill", "tap", "delayed_release", "prenasalized", "click", "implosive",
-  "voice", "spread_glottis", "constricted_glottis", "long", "rhotic",
+  "voice", "spread_glottis", "constricted_glottis", "long", "half_long", "extra_short", "rhotic",
   "labialized", "palatalized", "velarized", "pharyngealized",
 ]);
 
@@ -401,6 +408,37 @@ function canonicalizeBundle(input, explicit = null) {
     }
   }
 
+  // Length tiers (4c, additive). half_long implies long; extra_short
+  // implies not long and not half-long. When an operation explicitly
+  // touches length, priority is extra_short > half_long > long: an
+  // explicit [+long] clears extra_short but leaves half_long alone, so
+  // lengthening a half-long vowel is a no-op and it stays half-long, while
+  // [−long] shortens it (the half_long flag is cleared). Explicit
+  // [−half_long] alone keeps long, landing on the plain long tier.
+  {
+    const touched = explicit && ["long", "half_long", "extra_short"].some(
+      (name) => explicit[name] === true || explicit[name] === false
+    );
+    if (touched) {
+      if (explicit.extra_short === true) {
+        bundle.long = false;
+        bundle.half_long = false;
+      } else if (explicit.half_long === true) {
+        bundle.long = true;
+        bundle.extra_short = false;
+      } else if (explicit.long === true) {
+        bundle.extra_short = false;
+      } else if (explicit.long === false) {
+        bundle.half_long = false;
+      }
+    }
+    if (bundle.half_long === true) bundle.long = true;
+    if (bundle.extra_short === true) {
+      bundle.long = false;
+      bundle.half_long = false;
+    }
+  }
+
   // Central and back describe the same axis. An explicit back assignment must
   // win over an inherited central value: without the `explicit` guard,
   // `ə > [+back]` set back=true and then erased it because central was still
@@ -431,6 +469,8 @@ const STOP_BASE = {
   spread_glottis: false,
   constricted_glottis: false,
   long: false,
+  half_long: false,
+  extra_short: false,
   rhotic: false,
   labialized: false,
   palatalized: false,
@@ -542,6 +582,8 @@ function vowel(patch = {}) {
     round: false,
     atr: true,
     long: false,
+    half_long: false,
+    extra_short: false,
     rhotic: false,
     ...patch,
   }, patch);
@@ -797,8 +839,8 @@ const MODIFIER_DELTAS = {
   "ʲ": { palatalized: true },
   "ˠ": { velarized: true },
   "ˤ": { pharyngealized: true },
-  "ː": { long: true },
-  "ˑ": { long: true },
+  "ː": { long: true, half_long: false, extra_short: false },
+  "ˑ": { long: true, half_long: true, extra_short: false },
   "ʼ": { constricted_glottis: true },
   "ˀ": { constricted_glottis: true },
   "ʱ": { voice: true, spread_glottis: true },
@@ -829,7 +871,11 @@ const MODIFIER_DELTAS = {
   "\u031D": {},
   "\u031E": {},
   // A macron is the common ASCII-friendly way to write a long vowel.
-  "\u0304": { long: true },
+  "\u0304": { long: true, half_long: false, extra_short: false },
+  // Extra-short: the combining breve first (synthesis prefers it), then the
+  // spacing breve, which previously yielded no bundle at all.
+  "\u0306": { long: false, half_long: false, extra_short: true },
+  "˘": { long: false, half_long: false, extra_short: true },
   "\u0301": {},
   "\u0300": {},
   "\u030C": {},
@@ -839,7 +885,7 @@ const MODIFIER_DELTAS = {
 };
 
 const IGNORED_MARKS = new Set([
-  "\u0300", "\u0301", "\u0302", "\u0304", "\u0306", "\u0307", "\u0308",
+  "\u0300", "\u0301", "\u0302", "\u0304", "\u0307", "\u0308",
   "\u030B", "\u030C", "\u030F", "\u0311", "\u0313", "\u0314", "\u0342",
 ]);
 
@@ -978,6 +1024,8 @@ function deriveContour(sound) {
       velarized: second.velarized,
       pharyngealized: second.pharyngealized,
       long: second.long,
+      half_long: second.half_long,
+      extra_short: second.extra_short,
       rhotic: second.rhotic,
       lateral: second.lateral,
       nasal: second.nasal,

@@ -1996,6 +1996,11 @@ const macron = () => ({ nucleus: ["ā"], coda: [] });
 const combiningMacron = () => ({ nucleus: ["a\u0304"], coda: [] });
 truthy("a precomposed macron nucleus is heavy", isHeavySyllable(macron()));
 truthy("a combining macron nucleus is heavy", isHeavySyllable(combiningMacron()));
+// 4c pins the weight choice: half-long counts heavy (as before the tier
+// split), extra-short counts light, so weight stress is unchanged.
+truthy("a half-long nucleus is heavy", isHeavySyllable({ nucleus: ["aˑ"], coda: [] }));
+truthy("an extra-short nucleus is light", !isHeavySyllable({ nucleus: ["a\u0306"], coda: [] }));
+truthy("a spacing extra-short nucleus is light", !isHeavySyllable({ nucleus: ["a˘"], coda: [] }));
 equal("weight stress takes a macron penult", stressIndexOf([light(), macron(), light()], "weight"), 1);
 equal(
   "weight stress treats a macron like a length mark",
@@ -4742,6 +4747,87 @@ equal(
   [true, false, false, false]
 );
 
+// ---- 4c: additive length tiers ------------------------------------------
+// long stays the stored coarse boolean (legacy [+long] set unchanged);
+// half_long and extra_short refine it. ˑ is half-long and still long;
+// ː and the macron are long; ˘ and the combining breve are extra-short
+// (previously a null bundle / ignored). Overlong is not distinguished.
+const lengthFlags = (sound) => {
+  const bundle = resolver.bundleFor(sound);
+  return [bundle.extra_short, bundle.half_long, bundle.long];
+};
+equal("a short vowel has no length flags", lengthFlags("a"), [false, false, false]);
+equal("the length mark is long, not half-long", lengthFlags("aː"), [false, false, true]);
+equal("the macron is long, not half-long", lengthFlags("ā"), [false, false, true]);
+equal("the half-long mark is half-long and long", lengthFlags("aˑ"), [false, true, true]);
+equal("the spacing breve is extra-short", lengthFlags("a˘"), [true, false, false]);
+equal("the combining breve is extra-short", lengthFlags("a\u0306"), [true, false, false]);
+equal("the precomposed breve vowel is extra-short", lengthFlags("ă"), [true, false, false]);
+truthy(
+  "every length tier bundle is distinct",
+  featureDistance(resolver.bundleFor("a"), resolver.bundleFor("aˑ")) > 0 &&
+    featureDistance(resolver.bundleFor("aˑ"), resolver.bundleFor("aː")) > 0 &&
+    featureDistance(resolver.bundleFor("a"), resolver.bundleFor("a˘")) > 0 &&
+    featureDistance(resolver.bundleFor("a˘"), resolver.bundleFor("aː")) > 0
+);
+equal(
+  "the legacy [+long] set is unchanged (half-long counts)",
+  featureMembers(["a", "aː", "aˑ", "ā", "a˘", "t", "tː"], resolver, [
+    { kind: "bool", feature: "long", value: true },
+  ]),
+  ["aː", "aˑ", "ā", "tː"]
+);
+equal(
+  "a [+long] delta on a half-long vowel leaves the tier half-long",
+  featureDistance(applyFeatureTerms(resolver.bundleFor("aˑ"), [
+    { kind: "bool", feature: "long", value: true },
+  ]).bundle, resolver.bundleFor("aˑ")),
+  0
+);
+equal(
+  "a [+long] delta on an extra-short vowel lands on long",
+  featureDistance(applyFeatureTerms(resolver.bundleFor("a˘"), [
+    { kind: "bool", feature: "long", value: true },
+  ]).bundle, resolver.bundleFor("aː")),
+  0
+);
+equal(
+  "a [−long] delta on a half-long vowel lands on short",
+  featureDistance(applyFeatureTerms(resolver.bundleFor("aˑ"), [
+    { kind: "bool", feature: "long", value: false },
+  ]).bundle, resolver.bundleFor("a")),
+  0
+);
+equal(
+  "a [+half_long] delta lands on the half-long bundle",
+  featureDistance(applyFeatureTerms(resolver.bundleFor("a"), [
+    { kind: "bool", feature: "half_long", value: true },
+  ]).bundle, resolver.bundleFor("aˑ")),
+  0
+);
+equal(
+  "a [−half_long] delta on a half-long vowel lands on long",
+  featureDistance(applyFeatureTerms(resolver.bundleFor("aˑ"), [
+    { kind: "bool", feature: "half_long", value: false },
+  ]).bundle, resolver.bundleFor("aː")),
+  0
+);
+equal(
+  "a [+extra_short] delta lands on the extra-short bundle",
+  featureDistance(applyFeatureTerms(resolver.bundleFor("aː"), [
+    { kind: "bool", feature: "extra_short", value: true },
+  ]).bundle, resolver.bundleFor("a˘")),
+  0
+);
+equal(
+  "an old-shape long override gains the tier defaults",
+  (() => {
+    const bundle = createFeatureResolver({ x: { ...defaultBundle(), long: true } }).bundleFor("x");
+    return [bundle.half_long, bundle.extra_short, bundle.long];
+  })(),
+  [false, false, true]
+);
+
 const lowFrontCtx = contextForInventory({
   consonants: makeChart(["Plosive"], ["Bilabial"], [["Plosive", "Bilabial", ["p"]]]),
   vowels: makeChart(
@@ -4944,6 +5030,22 @@ truthy(
 
 const laminalSurface = surfaceForForm("at", allophonyFor(["t > [+laminal]"]), "only");
 equal("allophony synthesizes the laminal diacritic", laminalSurface.text, "at\u033B");
+
+equal(
+  "allophony synthesizes the half-long mark for a half-long target",
+  surfaceForForm("a", allophonyFor(["a > [+half_long]"]), "only").text,
+  "aˑ"
+);
+equal(
+  "allophony synthesizes long with the length mark, not half-long",
+  surfaceForForm("a", allophonyFor(["a > [+long]"]), "only").text,
+  "aː"
+);
+equal(
+  "allophony synthesizes extra-short with the combining breve",
+  surfaceForForm("a", allophonyFor(["a > [+extra_short]"]), "only").text,
+  "a\u0306"
+);
 
 const assimilatedSurface = surfaceForForm(
   "anka",
