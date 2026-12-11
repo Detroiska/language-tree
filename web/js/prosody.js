@@ -145,7 +145,7 @@ export function toggleSecondaryStress(
 // the stored form; the returned indices are syllable positions.
 const COMBINING_MARK = /\p{M}/u;
 const SEGMENT_SEPARATORS = /[\s.·+\-]/u;
-const NUCLEUS_MODIFIERS = new Set(["ː", "ˑ", "\u0361", "\u035c"]);
+const NUCLEUS_MODIFIERS = new Set(["ː", "ˑ", "˘", "\u0361", "\u035c"]);
 
 export function stressMarksToIndices(form, vowelSymbols = []) {
   const source = stripLevelMarks(form);

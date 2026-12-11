@@ -15,6 +15,20 @@
 // are derived queries. Changing place therefore produces a coherent bundle
 // (n with place=velar resolves to ŋ), instead of leaving stale alveolar
 // features behind.
+//
+// Coronal articulator features (4a definitions):
+// - `strident`: a sibilant obstruent — high-intensity turbulent noise directed
+//   at the teeth: s z ʃ ʒ ɕ ʑ ʂ ʐ and the affricates built from them. Every
+//   other segment is [−strident] in this lean inventory, lateral fricatives
+//   included.
+// - `distributed` / `laminal`: the same dimension under its traditional and
+//   intuitive names. It is true for laminal coronals (dental, postalveolar),
+//   where the tongue blade forms a long constriction, and false for apical
+//   coronals (alveolar, retroflex), where the tongue tip forms a short one.
+// - `apical`: the negation of `laminal` for coronals. The trio is not
+//   applicable (null) outside coronal consonants, except that the syllabic
+//   apical vowels ɿ ʅ ʮ ʯ carry [+apical]. Linguolabial is a `place` value
+//   (tongue tip against the upper lip), coronal and apical by default.
 
 export const FEATURE_DEFINITIONS = {
   // Major class and manner.
@@ -22,6 +36,7 @@ export const FEATURE_DEFINITIONS = {
   consonantal: { type: "boolean", label: "consonantal" },
   sonorant: { type: "boolean", label: "sonorant" },
   continuant: { type: "boolean", label: "continuant" },
+  strident: { type: "boolean", label: "strident" },
   nasal: { type: "boolean", label: "nasal" },
   lateral: { type: "boolean", label: "lateral" },
   trill: { type: "boolean", label: "trill" },
@@ -54,23 +69,43 @@ export const FEATURE_DEFINITIONS = {
       "pharyngeal",
       "glottal",
       "labiovelar",
+      "linguolabial",
     ],
   },
   anterior: { type: "boolean", label: "anterior" },
-  labial: { type: "derived", from: "place", values: ["bilabial", "labiodental", "labiovelar"] },
-  coronal: { type: "derived", from: "place", values: ["dental", "alveolar", "postalveolar", "retroflex"] },
+  // Coronal articulator trio. `laminal` and `distributed` are one dimension
+  // (see the header comment); `apical` is its negation. All three are null on
+  // non-coronals, except [+apical] on the syllabic apical vowels.
+  distributed: { type: "boolean", label: "distributed" },
+  apical: { type: "boolean", label: "apical" },
+  laminal: { type: "boolean", label: "laminal" },
+  labial: { type: "derived", from: "place", values: ["bilabial", "labiodental", "labiovelar", "linguolabial"] },
+  coronal: { type: "derived", from: "place", values: ["dental", "alveolar", "postalveolar", "retroflex", "linguolabial"] },
   dorsal: { type: "derived", from: "place", values: ["palatal", "velar", "uvular", "labiovelar"] },
   radical: { type: "derived", from: "place", values: ["pharyngeal"] },
   laryngeal: { type: "derived", from: "place", values: ["glottal"] },
 
-  // Vowel features. These are null on consonants.
+  // Vowel features. These are null on consonants. `high`/`low` are the
+  // legacy coarse pair (near-close counts as high, near-open as low, exactly
+  // as before 4b); the refinement flags isolate the seven chart rows:
+  // close = high, near-close = high+near_high, close-mid, mid = none of
+  // them, open-mid, near-open = low+near_low, open = low.
   high: { type: "boolean", label: "high" },
   low: { type: "boolean", label: "low" },
+  near_high: { type: "boolean", label: "near high" },
+  close_mid: { type: "boolean", label: "close-mid" },
+  open_mid: { type: "boolean", label: "open-mid" },
+  near_low: { type: "boolean", label: "near low" },
   back: { type: "boolean", label: "back" },
   central: { type: "boolean", label: "central" },
   round: { type: "boolean", label: "round" },
   atr: { type: "boolean", label: "ATR" },
+  // Length tiers (4c, additive): `long` stays the stored coarse boolean
+  // (half-long counts as long, as it always has); `half_long` and
+  // `extra_short` refine it. Overlong is not distinguished (aːː = aː).
   long: { type: "boolean", label: "long" },
+  half_long: { type: "boolean", label: "half-long" },
+  extra_short: { type: "boolean", label: "extra-short" },
 
   // Secondary articulation and other segment notes.
   rhotic: { type: "boolean", label: "rhotic" },
@@ -91,6 +126,10 @@ const FEATURE_ALIASES = {
   son: "sonorant",
   syl: "syllabic",
   lat: "lateral",
+  strid: "strident",
+  distr: "distributed",
+  apic: "apical",
+  lam: "laminal",
   sg: "spread_glottis",
   cg: "constricted_glottis",
   hi: "high",
@@ -104,17 +143,21 @@ const FEATURE_ALIASES = {
   dor: "dorsal",
   rad: "radical",
   lng: "long",
+  hlong: "half_long",
+  xshort: "extra_short",
 };
 
 const DEFAULT_BOOLEAN_FEATURES = new Set([
-  "syllabic", "consonantal", "sonorant", "continuant", "nasal", "lateral",
+  "syllabic", "consonantal", "sonorant", "continuant", "strident", "nasal", "lateral",
   "trill", "tap", "delayed_release", "prenasalized", "click", "implosive",
-  "voice", "spread_glottis", "constricted_glottis", "long", "rhotic",
+  "voice", "spread_glottis", "constricted_glottis", "long", "half_long", "extra_short", "rhotic",
   "labialized", "palatalized", "velarized", "pharyngealized",
 ]);
 
-const CORONAL_PLACES = new Set(["dental", "alveolar", "postalveolar", "retroflex"]);
-const ANTERIOR_PLACES = new Set(["dental", "alveolar"]);
+const CORONAL_PLACES = new Set(["dental", "alveolar", "postalveolar", "retroflex", "linguolabial"]);
+const ANTERIOR_PLACES = new Set(["dental", "alveolar", "linguolabial"]);
+// Laminal places carry [+distributed]; the other coronal places are apical.
+const LAMINAL_PLACES = new Set(["dental", "postalveolar"]);
 
 const TIE_PRIMARY = "\u0361";
 const TIE_SECONDARY = "\u035C";
@@ -210,6 +253,33 @@ export function normalizeBundle(raw) {
   return canonicalizeBundle(bundle, raw);
 }
 
+// The tier refinements of every curated vowel are a function of its legacy
+// fields (high/low/atr/back/central/round/rhotic): that is what lets a
+// partial delta re-derive them and keep landing on the pre-4b charted sound
+// (i[−high] → e, ɪ[+atr] → i, ɛ[+back] → ʌ). Complete records (editor saves,
+// old overrides via normalizeFeatureOverrides) are exempt — see the height
+// block in canonicalizeBundle.
+function heightTierForLegacy(bundle) {
+  if (bundle.high === true) return bundle.atr === false ? "near-close" : "close";
+  if (bundle.low === true) {
+    if (bundle.atr === false) return bundle.central === true ? "open-mid" : "near-open";
+    return bundle.central === true && bundle.round === false ? "near-open" : "open";
+  }
+  if (bundle.atr === true) {
+    return bundle.rhotic === true && bundle.central === true ? "mid" : "close-mid";
+  }
+  if (bundle.back === false && bundle.central === false) return "open-mid";
+  if (bundle.back === true && bundle.round === true) return "open-mid";
+  return "mid";
+}
+
+function applyHeightTier(bundle, tier) {
+  bundle.near_high = tier === "near-close";
+  bundle.close_mid = tier === "close-mid";
+  bundle.open_mid = tier === "open-mid";
+  bundle.near_low = tier === "near-open";
+}
+
 // Keep the bundle internally coherent. `explicit` is the record being applied:
 // an explicit anterior value is preserved, otherwise it follows place.
 function canonicalizeBundle(input, explicit = null) {
@@ -240,6 +310,188 @@ function canonicalizeBundle(input, explicit = null) {
     bundle.anterior = null;
   }
 
+  // Coronal trio: `distributed` and `laminal` are the same dimension and
+  // `apical` is its negation, so canonicalizing writes all three from one
+  // value. The source of that value, in priority order: an explicit trio
+  // term (a diacritic, a delta, or a saved override); a place assignment in
+  // the same operation, which recomputes the trio for the new place; a
+  // coherent trio already on the bundle (diacritics applied before this
+  // pass); otherwise the place default. Outside coronal consonants the trio
+  // is not applicable, except [+apical] on syllabic apical vowels.
+  if (CORONAL_PLACES.has(bundle.place)) {
+    let laminalValue = null;
+    if (explicit && (explicit.laminal === true || explicit.laminal === false)) {
+      laminalValue = explicit.laminal;
+    } else if (explicit && (explicit.distributed === true || explicit.distributed === false)) {
+      laminalValue = explicit.distributed;
+    } else if (explicit && (explicit.apical === true || explicit.apical === false)) {
+      laminalValue = !explicit.apical;
+    } else if (explicit && Object.prototype.hasOwnProperty.call(explicit, "place")) {
+      laminalValue = LAMINAL_PLACES.has(bundle.place);
+    } else if (bundle.laminal === true || bundle.laminal === false) {
+      laminalValue = bundle.laminal;
+    } else if (bundle.distributed === true || bundle.distributed === false) {
+      laminalValue = bundle.distributed;
+    } else if (bundle.apical === true || bundle.apical === false) {
+      laminalValue = !bundle.apical;
+    } else {
+      laminalValue = LAMINAL_PLACES.has(bundle.place);
+    }
+    bundle.distributed = laminalValue;
+    bundle.laminal = laminalValue;
+    bundle.apical = !laminalValue;
+  } else if (
+    bundle.syllabic === true &&
+    bundle.place === null &&
+    (explicit &&
+      (explicit.apical === true || explicit.apical === false ||
+        explicit.laminal === true || explicit.laminal === false ||
+        explicit.distributed === true || explicit.distributed === false) ||
+      bundle.apical === true || bundle.apical === false ||
+      bundle.laminal === true || bundle.laminal === false ||
+      bundle.distributed === true || bundle.distributed === false)
+  ) {
+    // Syllabic segments carry an explicit trio (the apical vowels, or a
+    // user delta/override): resolve it with the same priority as coronals.
+    let laminalValue;
+    if (explicit && (explicit.laminal === true || explicit.laminal === false)) laminalValue = explicit.laminal;
+    else if (explicit && (explicit.distributed === true || explicit.distributed === false)) laminalValue = explicit.distributed;
+    else if (explicit && (explicit.apical === true || explicit.apical === false)) laminalValue = !explicit.apical;
+    else if (bundle.laminal === true || bundle.laminal === false) laminalValue = bundle.laminal;
+    else if (bundle.distributed === true || bundle.distributed === false) laminalValue = bundle.distributed;
+    else laminalValue = !bundle.apical;
+    bundle.distributed = laminalValue;
+    bundle.laminal = laminalValue;
+    bundle.apical = !laminalValue;
+  } else {
+    bundle.distributed = null;
+    bundle.apical = null;
+    bundle.laminal = null;
+  }
+
+  // Vowel-height tiers (4b, additive). The refinement flags refine the
+  // legacy coarse pair: near_high implies high, near_low implies low, and
+  // close_mid/open_mid are the mid-low tiers with neither. Three cases:
+  // - An explicit tier term ([+open_mid] and kin) wins over the coarse
+  //   pair, clearing the conflicts — except that explicit open_mid does
+  //   not clear low, so ɜ/ɞ keep both and the legacy [+low] set is exact.
+  // - A partial delta touching a legacy field (high/low/atr/back/central/
+  //   round/rhotic) re-derives the refinements from the resulting legacy
+  //   bundle (heightTierForLegacy), which is exactly where the pre-4b
+  //   bundles landed: i[−high] = e, ɪ[+atr] = i, ɛ[+back] = ʌ, ə[+low] = ɜ.
+  //   (The one exception is the apical flag itself, which travels with
+  //   the segment: lowering an apical vowel has no charted counterpart.)
+  // - A complete record (every height field boolean, as the feature
+  //   editor saves) is respected verbatim apart from the implications
+  //   below, so coherent custom bundles are fixed points of loading.
+  // Bundles with no boolean height stay null throughout.
+  {
+    const tierFlags = ["near_high", "close_mid", "open_mid", "near_low"];
+    const isBool = (record, name) => record != null && typeof record[name] === "boolean";
+    const complete =
+      explicit != null &&
+      ["high", "low", ...tierFlags].every((name) => isBool(explicit, name));
+    // Priority when several tier terms are true at once:
+    const tierWinner =
+      ["near_high", "near_low", "close_mid", "open_mid"].find((name) => explicit?.[name] === true) || null;
+    const legacyTouched =
+      explicit != null &&
+      ["high", "low", "atr", "back", "central", "round", "rhotic"].some((name) => isBool(explicit, name));
+    const vowelLike = isBool(bundle, "high") || isBool(bundle, "low");
+    if (tierWinner === "near_high") {
+      bundle.high = true;
+      bundle.low = false;
+      bundle.near_low = false;
+      bundle.close_mid = false;
+      bundle.open_mid = false;
+    } else if (tierWinner === "near_low") {
+      bundle.low = true;
+      bundle.high = false;
+      bundle.near_high = false;
+      bundle.close_mid = false;
+      bundle.open_mid = false;
+    } else if (tierWinner === "close_mid") {
+      bundle.high = false;
+      bundle.low = false;
+      bundle.near_high = false;
+      bundle.open_mid = false;
+      bundle.near_low = false;
+    } else if (tierWinner === "open_mid") {
+      bundle.high = false;
+      bundle.near_high = false;
+      bundle.close_mid = false;
+      bundle.near_low = false;
+      // Open-mid is a tier with neither high nor low — except ɜ/ɞ, whose
+      // low is explicit in their curated construction and complete editor
+      // records. A partial [+open_mid] delta therefore clears inherited low.
+      bundle.low = isBool(explicit, "low") ? explicit.low : false;
+    } else if (!complete && legacyTouched && vowelLike) {
+      // Re-derive against the back/central values as the back/central block
+      // below will leave them (an explicit [+back] clears central first),
+      // so e.g. ɐ[+back] lands on ɑ rather than a near-open back bundle.
+      let effectiveBack = bundle.back;
+      let effectiveCentral = bundle.central;
+      if (effectiveCentral === true && explicit?.back !== true) effectiveBack = false;
+      else if (effectiveBack === true) effectiveCentral = false;
+      applyHeightTier(bundle, heightTierForLegacy({ ...bundle, back: effectiveBack, central: effectiveCentral }));
+    } else {
+      if (bundle.near_high === true) bundle.high = true;
+      if (bundle.near_low === true) bundle.low = true;
+    }
+    // Exclusivity repair for records no branch above fully resolved
+    // (complete-but-incoherent saves, untouched partial bundles): keep
+    // the highest-priority true tier, and never keep high and low both.
+    const trueTiers = ["near_high", "near_low", "close_mid", "open_mid"].filter(
+      (name) => bundle[name] === true
+    );
+    for (const name of trueTiers.slice(1)) bundle[name] = false;
+    if (bundle.high === true && bundle.low === true) {
+      if (bundle.near_low === true || bundle.open_mid === true) {
+        bundle.high = false;
+        bundle.near_high = false;
+      } else {
+        bundle.low = false;
+        bundle.near_low = false;
+      }
+    }
+    if (vowelLike || isBool(bundle, "high") || isBool(bundle, "low")) {
+      for (const name of tierFlags) {
+        if (bundle[name] === null || bundle[name] === undefined) bundle[name] = false;
+      }
+    }
+  }
+
+  // Length tiers (4c, additive). half_long implies long; extra_short
+  // implies not long and not half-long. When an operation explicitly
+  // touches length, priority is extra_short > half_long > long: an
+  // explicit [+long] clears extra_short but leaves half_long alone, so
+  // lengthening a half-long vowel is a no-op and it stays half-long, while
+  // [−long] shortens it (the half_long flag is cleared). Explicit
+  // [−half_long] alone keeps long, landing on the plain long tier.
+  {
+    const touched = explicit && ["long", "half_long", "extra_short"].some(
+      (name) => explicit[name] === true || explicit[name] === false
+    );
+    if (touched) {
+      if (explicit.extra_short === true) {
+        bundle.long = false;
+        bundle.half_long = false;
+      } else if (explicit.half_long === true) {
+        bundle.long = true;
+        bundle.extra_short = false;
+      } else if (explicit.long === true) {
+        bundle.extra_short = false;
+      } else if (explicit.long === false) {
+        bundle.half_long = false;
+      }
+    }
+    if (bundle.half_long === true) bundle.long = true;
+    if (bundle.extra_short === true) {
+      bundle.long = false;
+      bundle.half_long = false;
+    }
+  }
+
   // Central and back describe the same axis. An explicit back assignment must
   // win over an inherited central value: without the `explicit` guard,
   // `ə > [+back]` set back=true and then erased it because central was still
@@ -257,6 +509,7 @@ const STOP_BASE = {
   consonantal: true,
   sonorant: false,
   continuant: false,
+  strident: false,
   nasal: false,
   lateral: false,
   trill: false,
@@ -269,6 +522,8 @@ const STOP_BASE = {
   spread_glottis: false,
   constricted_glottis: false,
   long: false,
+  half_long: false,
+  extra_short: false,
   rhotic: false,
   labialized: false,
   palatalized: false,
@@ -371,26 +626,40 @@ function vowel(patch = {}) {
     anterior: null,
     high: false,
     low: false,
+    near_high: false,
+    close_mid: false,
+    open_mid: false,
+    near_low: false,
     back: false,
     central: false,
     round: false,
     atr: true,
     long: false,
+    half_long: false,
+    extra_short: false,
     rhotic: false,
     ...patch,
   }, patch);
 }
 
-// A compact vowel shorthand: height is "high" | "near-high" | "mid" | "low".
+// A compact vowel shorthand: height is one of the seven chart tiers
+// ("close" | "near-close" | "close-mid" | "mid" | "open-mid" | "near-open" |
+// "open"). The legacy coarse pair is derived from the tier here so that
+// [+high] still selects close+near-close and [+low] near-open+open, exactly
+// as before 4b; a patch may override either (ɜ/ɞ keep low=true, see below).
 function v(height, backness, rounded, patch = {}) {
   const { lax = false, ...rest } = patch;
   const base = {
-    high: height === "high" || height === "near-high",
-    low: height === "low",
+    high: height === "close" || height === "near-close",
+    near_high: height === "near-close",
+    close_mid: height === "close-mid",
+    open_mid: height === "open-mid",
+    near_low: height === "near-open",
+    low: height === "near-open" || height === "open",
     back: backness === "back",
     central: backness === "central",
     round: rounded,
-    atr: height !== "near-high" && !lax,
+    atr: height !== "near-close" && !lax,
   };
   return vowel({ ...base, ...rest });
 }
@@ -398,9 +667,9 @@ function v(height, backness, rounded, patch = {}) {
 // A few pairs intentionally share a bundle because they are glyph or
 // notational variants that this feature inventory does not distinguish:
 // ɐ/ᴀ, ɘ/ᴇ, ɪ/ɩ, ʊ/ɷ, g/ɡ, the affricate glyphs ʈ͡ʂ/t͡ʂ and ɖ͡ʐ/d͡ʐ,
-// the prenasalized glyphs ŋ͡g/ŋ͡ɡ, and the apical vowels, which overlap both
-// each other (ɿ/ʅ, ʮ/ʯ) and the lax near-high vowels (ᵻ/ɿ, ᵻ/ʅ, ᵿ/ʮ,
-// ᵿ/ʯ) because this inventory has no apical or epiglottal features.
+// the prenasalized glyphs ŋ͡g/ŋ͡ɡ, and the apical vowel pairs (ɿ/ʅ, ʮ/ʯ),
+// which share [+apical] and differ only in the dental/retroflex detail this
+// inventory does not record.
 // Charting both members still makes a feature target ambiguous; prefer one
 // spelling or give one of them an override when a real contrast is intended.
 export const IPA_FEATURES = {
@@ -445,14 +714,14 @@ export const IPA_FEATURES = {
   v: fricative("labiodental", true),
   θ: fricative("dental"),
   ð: fricative("dental", true),
-  s: fricative("alveolar"),
-  z: fricative("alveolar", true),
-  ʃ: fricative("postalveolar"),
-  ʒ: fricative("postalveolar", true),
-  ɕ: fricative("postalveolar", false, { palatalized: true }),
-  ʑ: fricative("postalveolar", true, { palatalized: true }),
-  ʂ: fricative("retroflex"),
-  ʐ: fricative("retroflex", true),
+  s: fricative("alveolar", false, { strident: true }),
+  z: fricative("alveolar", true, { strident: true }),
+  ʃ: fricative("postalveolar", false, { strident: true }),
+  ʒ: fricative("postalveolar", true, { strident: true }),
+  ɕ: fricative("postalveolar", false, { palatalized: true, strident: true }),
+  ʑ: fricative("postalveolar", true, { palatalized: true, strident: true }),
+  ʂ: fricative("retroflex", false, { strident: true }),
+  ʐ: fricative("retroflex", true, { strident: true }),
   ç: fricative("palatal"),
   ʝ: fricative("palatal", true),
   x: fricative("velar"),
@@ -487,14 +756,14 @@ export const IPA_FEATURES = {
   ʟ: lateral("velar"),
 
   // Affricates.
-  "t͡s": affricate("alveolar"),
-  "d͡z": affricate("alveolar", true),
-  "t͡ʃ": affricate("postalveolar"),
-  "d͡ʒ": affricate("postalveolar", true),
-  "t͡ɕ": affricate("postalveolar", false, { palatalized: true }),
-  "d͡ʑ": affricate("postalveolar", true, { palatalized: true }),
-  "ʈ͡ʂ": affricate("retroflex"),
-  "ɖ͡ʐ": affricate("retroflex", true),
+  "t͡s": affricate("alveolar", false, { strident: true }),
+  "d͡z": affricate("alveolar", true, { strident: true }),
+  "t͡ʃ": affricate("postalveolar", false, { strident: true }),
+  "d͡ʒ": affricate("postalveolar", true, { strident: true }),
+  "t͡ɕ": affricate("postalveolar", false, { palatalized: true, strident: true }),
+  "d͡ʑ": affricate("postalveolar", true, { palatalized: true, strident: true }),
+  "ʈ͡ʂ": affricate("retroflex", false, { strident: true }),
+  "ɖ͡ʐ": affricate("retroflex", true, { strident: true }),
   "t͡θ": affricate("dental"),
   "d͡ð": affricate("dental", true),
   "p͡f": affricate("labiodental"),
@@ -505,8 +774,8 @@ export const IPA_FEATURES = {
   "ɡ͡ɣ": affricate("velar", true),
   "q͡χ": affricate("uvular"),
   "ɢ͡ʁ": affricate("uvular", true),
-  "t͡ʂ": affricate("retroflex"),
-  "d͡ʐ": affricate("retroflex", true),
+  "t͡ʂ": affricate("retroflex", false, { strident: true }),
+  "d͡ʐ": affricate("retroflex", true, { strident: true }),
   "c͡ç": affricate("palatal"),
   "ɟ͡ʝ": affricate("palatal", true),
 
@@ -552,67 +821,68 @@ export const IPA_FEATURES = {
   "kʼ": ejective("velar"),
   "qʼ": ejective("uvular"),
   "fʼ": ejectiveFricative("labiodental"),
-  "sʼ": ejectiveFricative("alveolar"),
-  "ʃʼ": ejectiveFricative("postalveolar"),
+  "sʼ": ejectiveFricative("alveolar", { strident: true }),
+  "ʃʼ": ejectiveFricative("postalveolar", { strident: true }),
   "xʼ": ejectiveFricative("velar"),
   "ɸʼ": ejectiveFricative("bilabial"),
   "θʼ": ejectiveFricative("dental"),
   "ɬʼ": ejectiveFricative("alveolar", { lateral: true }),
   "çʼ": ejectiveFricative("palatal"),
-  "ʂʼ": ejectiveFricative("retroflex"),
-  "ɕʼ": ejectiveFricative("postalveolar", { palatalized: true }),
-  "t͡sʼ": ejective("alveolar", { delayed_release: true }),
-  "t͡ʃʼ": ejective("postalveolar", { delayed_release: true }),
+  "ʂʼ": ejectiveFricative("retroflex", { strident: true }),
+  "ɕʼ": ejectiveFricative("postalveolar", { palatalized: true, strident: true }),
+  "t͡sʼ": ejective("alveolar", { delayed_release: true, strident: true }),
+  "t͡ʃʼ": ejective("postalveolar", { delayed_release: true, strident: true }),
   "t͡θʼ": ejective("dental", { delayed_release: true }),
   "t͡ɬʼ": ejective("alveolar", { delayed_release: true, lateral: true }),
-  "t͡ɕʼ": ejective("postalveolar", { delayed_release: true, palatalized: true }),
-  "t͡ʂʼ": ejective("retroflex", { delayed_release: true }),
+  "t͡ɕʼ": ejective("postalveolar", { delayed_release: true, palatalized: true, strident: true }),
+  "t͡ʂʼ": ejective("retroflex", { delayed_release: true, strident: true }),
   "k͡xʼ": ejective("velar", { delayed_release: true }),
   "q͡χʼ": ejective("uvular", { delayed_release: true }),
 
-  // Vowels.
-  i: v("high", "front", false),
-  y: v("high", "front", true),
-  ɨ: v("high", "central", false),
-  ʉ: v("high", "central", true),
-  ɯ: v("high", "back", false),
-  u: v("high", "back", true),
-  ɪ: v("near-high", "front", false, { lax: true }),
-  ʏ: v("near-high", "front", true, { lax: true }),
-  ʊ: v("near-high", "back", true, { lax: true }),
-  e: v("mid", "front", false),
-  ø: v("mid", "front", true),
-  ɘ: v("mid", "central", false),
-  ɵ: v("mid", "central", true),
-  ɤ: v("mid", "back", false),
-  o: v("mid", "back", true),
+  // Vowels, by chart tier. ɜ/ɞ are open-mid but keep low=true: that is the
+  // legacy [+low] set, preserved exactly (see the height comment above).
+  // ʌ stays at the mid tier (no refinement flags) so that ə > [+back]
+  // keeps landing on it, as it did before the tiers existed.
+  i: v("close", "front", false),
+  y: v("close", "front", true),
+  ɨ: v("close", "central", false),
+  ʉ: v("close", "central", true),
+  ɯ: v("close", "back", false),
+  u: v("close", "back", true),
+  ɪ: v("near-close", "front", false, { lax: true }),
+  ʏ: v("near-close", "front", true, { lax: true }),
+  ʊ: v("near-close", "back", true, { lax: true }),
+  e: v("close-mid", "front", false),
+  ø: v("close-mid", "front", true),
+  ɘ: v("close-mid", "central", false),
+  ɵ: v("close-mid", "central", true),
+  ɤ: v("close-mid", "back", false),
+  o: v("close-mid", "back", true),
   ə: v("mid", "central", false, { atr: false }),
-  ɛ: v("mid", "front", false, { lax: true }),
-  œ: v("mid", "front", true, { lax: true }),
-  // The height scale has no open-mid tier: ɜ/ɞ are low + lax so they stay
-  // distinct from ə (mid, −atr) and ɐ (low, +atr), parallel to æ.
-  ɜ: v("low", "central", false, { lax: true }),
-  ɞ: v("low", "central", true, { lax: true }),
+  ɛ: v("open-mid", "front", false, { lax: true }),
+  œ: v("open-mid", "front", true, { lax: true }),
+  ɜ: v("open-mid", "central", false, { lax: true, low: true }),
+  ɞ: v("open-mid", "central", true, { lax: true, low: true }),
   ʌ: v("mid", "back", false, { lax: true }),
-  ɔ: v("mid", "back", true, { lax: true }),
-  æ: v("low", "front", false, { atr: false }),
-  ɐ: v("low", "central", false),
-  a: v("low", "front", false),
-  ɶ: v("low", "front", true),
-  ɑ: v("low", "back", false),
-  ɒ: v("low", "back", true),
+  ɔ: v("open-mid", "back", true, { lax: true }),
+  æ: v("near-open", "front", false, { atr: false }),
+  ɐ: v("near-open", "central", false),
+  a: v("open", "front", false),
+  ɶ: v("open", "front", true),
+  ɑ: v("open", "back", false),
+  ɒ: v("open", "back", true),
   ɚ: v("mid", "central", false, { atr: false, rhotic: true }),
   ɝ: v("mid", "central", false, { rhotic: true }),
-  ᵻ: v("near-high", "central", false, { atr: false }),
-  ᵿ: v("near-high", "central", true, { atr: false }),
-  ɩ: v("near-high", "front", false, { atr: false }),
-  ɷ: v("near-high", "back", true, { atr: false }),
-  ᴀ: v("low", "central", false),
-  ᴇ: v("mid", "central", false),
-  ɿ: v("high", "central", false, { atr: false }),
-  ʅ: v("high", "central", false, { atr: false }),
-  ʮ: v("high", "central", true, { atr: false }),
-  ʯ: v("high", "central", true, { atr: false }),
+  ᵻ: v("near-close", "central", false, { atr: false }),
+  ᵿ: v("near-close", "central", true, { atr: false }),
+  ɩ: v("near-close", "front", false, { atr: false }),
+  ɷ: v("near-close", "back", true, { atr: false }),
+  ᴀ: v("near-open", "central", false),
+  ᴇ: v("close-mid", "central", false),
+  ɿ: v("near-close", "central", false, { atr: false, apical: true }),
+  ʅ: v("near-close", "central", false, { atr: false, apical: true }),
+  ʮ: v("near-close", "central", true, { atr: false, apical: true }),
+  ʯ: v("near-close", "central", true, { atr: false, apical: true }),
 };
 
 const MODIFIER_DELTAS = {
@@ -622,8 +892,8 @@ const MODIFIER_DELTAS = {
   "ʲ": { palatalized: true },
   "ˠ": { velarized: true },
   "ˤ": { pharyngealized: true },
-  "ː": { long: true },
-  "ˑ": { long: true },
+  "ː": { long: true, half_long: false, extra_short: false },
+  "ˑ": { long: true, half_long: true, extra_short: false },
   "ʼ": { constricted_glottis: true },
   "ˀ": { constricted_glottis: true },
   "ʱ": { voice: true, spread_glottis: true },
@@ -637,8 +907,30 @@ const MODIFIER_DELTAS = {
   "\u032F": { syllabic: false },
   "\u031A": {},
   "\u0330": { constricted_glottis: true },
+  // Advanced/retracted tongue root is the diacritic spelling of ∓ATR.
+  "\u0318": { atr: true },
+  "\u0319": { atr: false },
+  // More/less rounded are the relative spellings of ∓round.
+  "\u0339": { round: true },
+  "\u031C": { round: false },
+  // Linguolabial is articulated against the upper lip: its own place.
+  // Listed before the articulator diacritics so synthesis applies place
+  // first and the trio second (place=linguolabial + [+laminal] spells).
+  "\u033C": { place: "linguolabial" },
+  // Apical/laminal diacritics set the whole coronal trio coherently.
+  "\u033A": { apical: true, laminal: false, distributed: false },
+  "\u033B": { apical: false, laminal: true, distributed: true },
+  // Raised/lowered are relative: applyModifier shifts the height tier by
+  // one step instead of assigning an absolute value, so the static delta
+  // is empty and synthesis does not spell with them (see applyModifier).
+  "\u031D": {},
+  "\u031E": {},
   // A macron is the common ASCII-friendly way to write a long vowel.
-  "\u0304": { long: true },
+  "\u0304": { long: true, half_long: false, extra_short: false },
+  // Extra-short: the combining breve first (synthesis prefers it), then the
+  // spacing breve, which previously yielded no bundle at all.
+  "\u0306": { long: false, half_long: false, extra_short: true },
+  "˘": { long: false, half_long: false, extra_short: true },
   "\u0301": {},
   "\u0300": {},
   "\u030C": {},
@@ -648,16 +940,55 @@ const MODIFIER_DELTAS = {
 };
 
 const IGNORED_MARKS = new Set([
-  "\u0300", "\u0301", "\u0302", "\u0304", "\u0306", "\u0307", "\u0308",
+  "\u0300", "\u0301", "\u0302", "\u0304", "\u0307", "\u0308",
   "\u030B", "\u030C", "\u030F", "\u0311", "\u0313", "\u0314", "\u0342",
 ]);
 
 const MODIFIER_CHARS = new Set(Object.keys(MODIFIER_DELTAS));
 
-function applyModifier(bundle, char) {
+const HEIGHT_TIERS = ["close", "near-close", "close-mid", "mid", "open-mid", "near-open", "open"];
+
+function heightTierOf(bundle) {
+  if (bundle.near_high === true) return "near-close";
+  if (bundle.high === true) return "close";
+  if (bundle.close_mid === true) return "close-mid";
+  if (bundle.open_mid === true) return "open-mid";
+  if (bundle.near_low === true) return "near-open";
+  if (bundle.low === true) return "open";
+  if (bundle.high === false && bundle.low === false) return "mid";
+  return null;
+}
+
+function setHeightTier(bundle, tier) {
+  bundle.high = tier === "close" || tier === "near-close";
+  bundle.near_high = tier === "near-close";
+  bundle.close_mid = tier === "close-mid";
+  bundle.open_mid = tier === "open-mid";
+  bundle.near_low = tier === "near-open";
+  bundle.low = tier === "near-open" || tier === "open";
+}
+
+function applyModifier(bundle, char, explicitOut = null) {
+  if (char === "\u031D" || char === "\u031E") {
+    // Raised/lowered: one tier step toward close/open, clamped at the
+    // chart edges. A segment with no height tier (a consonant) is unchanged
+    // but still yields its base bundle, like the other relative marks.
+    const tier = heightTierOf(bundle);
+    if (tier) {
+      const index = HEIGHT_TIERS.indexOf(tier);
+      const next = HEIGHT_TIERS[Math.min(HEIGHT_TIERS.length - 1, Math.max(0, index + (char === "\u031D" ? -1 : 1)))];
+      setHeightTier(bundle, next);
+    }
+    return true;
+  }
   const delta = MODIFIER_DELTAS[char];
   if (!delta) return false;
   Object.assign(bundle, delta);
+  // Record what this mark set so canonicalize can tell a place-changing
+  // diacritic (t̪, θ̼) from an inherited trio, and a legacy-field diacritic
+  // (̘ ATR) from an untouched tier — the same signal applyFeatureTerms
+  // passes for rule deltas.
+  if (explicitOut) Object.assign(explicitOut, delta);
   return true;
 }
 
@@ -686,13 +1017,14 @@ function deriveFromParts(base, modifiers) {
   const source = IPA_FEATURES[soundKey(base)];
   if (!source) return null;
   const bundle = cloneBundle(source);
+  const explicit = {};
   for (const char of modifiers) {
-    if (applyModifier(bundle, char)) continue;
+    if (applyModifier(bundle, char, explicit)) continue;
     if (IGNORED_MARKS.has(char)) continue;
     if (/\p{M}/u.test(char)) return null;
     return null;
   }
-  return canonicalizeBundle(bundle);
+  return canonicalizeBundle(bundle, explicit);
 }
 
 function deriveContour(sound) {
@@ -737,6 +1069,10 @@ function deriveContour(sound) {
       place: second.place,
       delayed_release: true,
       continuant: false,
+      strident: second.strident,
+      distributed: second.distributed,
+      apical: second.apical,
+      laminal: second.laminal,
       voice: second.voice,
       anterior: second.anterior,
       // The release carries the laryngeal setting and secondary articulation:
@@ -749,6 +1085,8 @@ function deriveContour(sound) {
       velarized: second.velarized,
       pharyngealized: second.pharyngealized,
       long: second.long,
+      half_long: second.half_long,
+      extra_short: second.extra_short,
       rhotic: second.rhotic,
       lateral: second.lateral,
       nasal: second.nasal,
@@ -835,12 +1173,22 @@ function searchSynthesis(base, bundle, target, modifiers, start, depth) {
   for (let index = start; index < SYNTHESIS_MODIFIERS.length; index += 1) {
     const { char, delta } = SYNTHESIS_MODIFIERS[index];
     if (!modifierFits(bundle, target, delta)) continue;
-    const next = canonicalizeBundle({ ...bundle, ...delta });
+    const next = canonicalizeBundle({ ...bundle, ...delta }, delta);
     if (featureDistance(next, bundle) === 0) continue;
     const result = searchSynthesis(base, next, target, [...modifiers, char], index, depth - 1);
     if (result) return result;
   }
   return null;
+}
+
+const LENGTH_MARKS_TO_STRIP = new Set(["ː", "ˑ", "˘", "\u0306", "\u0304"]);
+
+function strippedLengthBase(sound) {
+  const stripped = [...sound.normalize("NFD")]
+    .filter((char) => !LENGTH_MARKS_TO_STRIP.has(char))
+    .join("")
+    .normalize("NFC");
+  return stripped && stripped !== sound ? stripped : null;
 }
 
 export function synthesizeFeatureSound(baseSound, target, resolver) {
@@ -875,6 +1223,11 @@ export function synthesizeFeatureSound(baseSound, target, resolver) {
   // nasalized vowel is ãː, a palatalized stop is tʲ. Two marks cover the
   // common combinations without a combinatorial explosion.
   const bases = [];
+  // A length-marked source (aː, aˑ, ā) is tried stripped of its length
+  // marks first, so a target in another tier spells cleanly (aː > [+extra_short]
+  // synthesizes ă, not the stacked aː̆ that would still read as heavy).
+  const strippedSource = sourceKey ? strippedLengthBase(sourceKey) : null;
+  if (strippedSource && lookup(strippedSource)) bases.push(strippedSource);
   if (sourceKey) bases.push(sourceKey);
   for (const sound of Object.keys(IPA_FEATURES)) {
     const bundle = lookup(sound);
@@ -1083,6 +1436,12 @@ export function parseFeatureBundleText(text, options = {}) {
   return { ok: true, terms: classified.terms, source: classified.source };
 }
 
+const FEAT4_FEATURES = [
+  "strident", "distributed", "apical", "laminal",
+  "near_high", "close_mid", "open_mid", "near_low",
+  "half_long", "extra_short",
+];
+
 export function normalizeFeatureOverrides(raw) {
   const result = {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return result;
@@ -1091,7 +1450,25 @@ export function normalizeFeatureOverrides(raw) {
     if (!key || !bundle || typeof bundle !== "object" || Array.isArray(bundle)) continue;
     // Preserve unknown bundle keys for forward compatibility; normalized
     // feature values win over stale or malformed ones.
-    result[key] = { ...bundle, ...normalizeBundle(bundle) };
+    let normalized = normalizeBundle(bundle);
+    // A pre-feat-4 bundle lacks the new keys entirely; fill those —
+    // absence only, never an explicit value — from the curated derivation
+    // of the symbol itself, so an overridden s stays [+strident] and an
+    // overridden ɿ stays [+apical] after migration. The fill can disagree
+    // with the bundle's own legacy fields (a postalveolar s, a high ɛ), so
+    // re-canonicalize against the original bundle as explicit: its place,
+    // high/low, and long win, while keys it never had keep the filled
+    // curated values. The result is a fixed point under a second load.
+    const derived = deriveIpaFeatures(key);
+    if (derived) {
+      for (const name of FEAT4_FEATURES) {
+        if (!Object.prototype.hasOwnProperty.call(bundle, name) && name in derived) {
+          normalized[name] = derived[name];
+        }
+      }
+      normalized = canonicalizeBundle(normalized, bundle);
+    }
+    result[key] = { ...bundle, ...normalized };
   }
   return result;
 }

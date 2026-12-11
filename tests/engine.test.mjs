@@ -77,6 +77,7 @@ import {
   featureDistance,
   featureMembers,
   matchFeatureTerms,
+  normalizeBundle,
   resolveFeatureBundle,
 } from "../web/js/features.js";
 import { compilePhonotactics } from "../web/js/phonotactics.js";
@@ -1996,18 +1997,25 @@ const macron = () => ({ nucleus: ["ā"], coda: [] });
 const combiningMacron = () => ({ nucleus: ["a\u0304"], coda: [] });
 truthy("a precomposed macron nucleus is heavy", isHeavySyllable(macron()));
 truthy("a combining macron nucleus is heavy", isHeavySyllable(combiningMacron()));
+// 4c pins the weight choice: half-long counts heavy (as before the tier
+// split), extra-short counts light, so weight stress is unchanged.
+truthy("a half-long nucleus is heavy", isHeavySyllable({ nucleus: ["aˑ"], coda: [] }));
+truthy("an extra-short nucleus is light", !isHeavySyllable({ nucleus: ["a\u0306"], coda: [] }));
+truthy("a spacing extra-short nucleus is light", !isHeavySyllable({ nucleus: ["a˘"], coda: [] }));
 equal("weight stress takes a macron penult", stressIndexOf([light(), macron(), light()], "weight"), 1);
 equal(
   "weight stress treats a macron like a length mark",
   stressIndexOf([light(), macron(), light()], "weight"),
   stressIndexOf([light(), long(), light()], "weight")
 );
-const macronVowels = makeChart(["Open"], ["Front"], [["Open", "Front", ["a", "aː", "ā"]]]);
+const macronVowels = makeChart(["Open"], ["Front"], [["Open", "Front", ["a", "aː", "ā", "aˑ", "a˘"]]]);
 const macronChecker = createPhonotacticsChecker({
   inventory: { consonants: makeChart(["Plosive"], ["Bilabial"], [["Plosive", "Bilabial", ["p"]]]), vowels: macronVowels },
   phonotactics: { template: "CV(C)", stress: "weight" },
 });
 equal("macron penult is stressed end to end", macronChecker.validate("papāpa").displayText, "pa.ˈpā.pa");
+equal("half-long penult is stressed end to end", macronChecker.validate("papaˑpa").stressIndex, 1);
+equal("extra-short penult falls back like a short vowel", macronChecker.validate("papa˘pa").stressIndex, 0);
 equal(
   "macron and length-mark penults stress the same syllable",
   macronChecker.validate("papāpa").stressIndex,
@@ -4237,11 +4245,7 @@ const documentedIpaCollisions = new Set(
     ["ʊ", "ɷ"],
     ["ɘ", "ᴇ"],
     ["ɐ", "ᴀ"],
-    ["ᵻ", "ɿ"],
-    ["ᵻ", "ʅ"],
     ["ɿ", "ʅ"],
-    ["ᵿ", "ʮ"],
-    ["ᵿ", "ʯ"],
     ["ʮ", "ʯ"],
   ].map((pair) => [...pair].sort().join("|"))
 );
@@ -4509,6 +4513,581 @@ truthy(
   featureDistance(resolver.bundleFor("a"), resolver.bundleFor("ā")) > 0
 );
 
+// ---- 4a: strident / distributed / apical / laminal and diacritic bundles --
+// Definitions used here: [+strident] is a sibilant obstruent (s z ʃ ʒ ɕ ʑ ʂ ʐ
+// and their affricates); [+distributed] is the laminal coronal value (dental
+// and postalveolar), [−distributed] the apical one (alveolar and retroflex).
+// The coronal trio is undefined (null) outside coronal consonants, except
+// that the syllabic apical vowels carry [+apical].
+equal("sibilant fricatives are strident", resolver.bundleFor("s").strident, true);
+equal("postalveolar sibilants are strident", resolver.bundleFor("ʒ").strident, true);
+equal("retroflex sibilants are strident", resolver.bundleFor("ʂ").strident, true);
+equal("sibilant affricates are strident", resolver.bundleFor("t͡ʃ").strident, true);
+equal("non-sibilant fricatives are not strident", resolver.bundleFor("f").strident, false);
+equal("dental fricatives are not strident", resolver.bundleFor("θ").strident, false);
+equal("lateral fricatives are not strident", resolver.bundleFor("ɬ").strident, false);
+equal("stops are not strident", resolver.bundleFor("t").strident, false);
+equal(
+  "strident queries select sibilants and their affricates",
+  featureMembers(["s", "z", "ʃ", "t͡s", "f", "θ", "t", "x"], resolver, [
+    { kind: "bool", feature: "strident", value: true },
+  ]),
+  ["s", "z", "ʃ", "t͡s"]
+);
+equal(
+  "dental consonants are distributed and laminal",
+  [resolver.bundleFor("θ").distributed, resolver.bundleFor("θ").laminal, resolver.bundleFor("θ").apical],
+  [true, true, false]
+);
+equal(
+  "alveolar consonants are apical, not distributed",
+  [resolver.bundleFor("s").distributed, resolver.bundleFor("s").laminal, resolver.bundleFor("s").apical],
+  [false, false, true]
+);
+equal(
+  "postalveolar consonants are distributed and laminal",
+  [resolver.bundleFor("ʃ").distributed, resolver.bundleFor("ʃ").laminal, resolver.bundleFor("ʃ").apical],
+  [true, true, false]
+);
+equal(
+  "retroflex consonants are apical, not distributed",
+  [resolver.bundleFor("ʂ").distributed, resolver.bundleFor("ʂ").laminal, resolver.bundleFor("ʂ").apical],
+  [false, false, true]
+);
+equal(
+  "the coronal trio is not applicable to non-coronals or vowels",
+  [
+    resolver.bundleFor("k").apical,
+    resolver.bundleFor("p").distributed,
+    resolver.bundleFor("a").apical,
+    resolver.bundleFor("a").laminal,
+  ],
+  [null, null, null, null]
+);
+equal(
+  "a laminal delta on an alveolar keeps the trio coherent",
+  (() => {
+    const delta = applyFeatureTerms(resolver.bundleFor("t"), [
+      { kind: "bool", feature: "laminal", value: true },
+    ]);
+    return [delta.bundle.apical, delta.bundle.distributed, delta.bundle.laminal];
+  })(),
+  [false, true, true]
+);
+equal(
+  "a place change recomputes the coronal trio",
+  (() => {
+    const delta = applyFeatureTerms(resolver.bundleFor("t"), [
+      { kind: "cat", feature: "place", value: "postalveolar" },
+    ]);
+    return [delta.bundle.place, delta.bundle.apical, delta.bundle.laminal, delta.bundle.distributed];
+  })(),
+  ["postalveolar", false, true, true]
+);
+truthy(
+  "the apical vowels no longer collide with the lax near-high vowels",
+  featureDistance(resolver.bundleFor("ᵻ"), resolver.bundleFor("ɿ")) > 0 &&
+    featureDistance(resolver.bundleFor("ᵿ"), resolver.bundleFor("ʮ")) > 0
+);
+equal("the apical vowels carry apical", resolver.bundleFor("ɿ").apical, true);
+equal("the lax near-high vowels are not apical", resolver.bundleFor("ᵻ").apical, null);
+truthy(
+  "every agreed 4a diacritic yields a bundle",
+  [
+    "a\u0318",
+    "a\u0319",
+    "t\u033A",
+    "t\u033B",
+    "u\u0339",
+    "u\u031C",
+    "t\u033C",
+  ].every((sound) => resolver.bundleFor(sound) !== null)
+);
+equal("advanced tongue root is +ATR", resolver.bundleFor("ə\u0318").atr, true);
+equal("retracted tongue root is −ATR", resolver.bundleFor("a\u0319").atr, false);
+equal(
+  "the apical diacritic marks apical against the place default",
+  [resolver.bundleFor("θ\u033A").apical, resolver.bundleFor("θ\u033A").laminal],
+  [true, false]
+);
+equal(
+  "the laminal diacritic marks laminal against the place default",
+  [resolver.bundleFor("t\u033B").laminal, resolver.bundleFor("t\u033B").apical],
+  [true, false]
+);
+truthy(
+  "more and less rounded change the rounding value",
+  resolver.bundleFor("u\u031C").round === false && resolver.bundleFor("a\u0339").round === true
+);
+equal("the linguolabial diacritic changes place", resolver.bundleFor("t\u033C").place, "linguolabial");
+truthy(
+  "a derived affricate keeps the release strident value",
+  resolver.bundleFor("t͡sʰ")?.strident === true
+);
+equal(
+  "an old-shape override gains the new features from its place",
+  (() => {
+    const bundle = createFeatureResolver({ t: { voice: true, place: "alveolar" } }).bundleFor("t");
+    return [bundle.apical, bundle.laminal, bundle.distributed, bundle.strident];
+  })(),
+  [true, false, false, false]
+);
+equal(
+  "a strident query works as a rule input",
+  featureApply("[+strident] > ∅ / _ #", "as"),
+  { out: "a" }
+);
+equal(
+  "an apical query works as a rule input",
+  featureApply("[+apical] > ∅ / _ #", "at"),
+  { out: "a" }
+);
+// Review fixes: exhaustive strident membership, place diacritics recomputing
+// the trio, linguolabial pins, explicit laminal on apical vowels.
+equal(
+  "the strident set over the whole curated table is exactly the sibilants",
+  featureMembers(Object.keys(IPA_FEATURES), resolver, [{ kind: "bool", feature: "strident", value: true }]),
+  [
+    "s", "z", "ʃ", "ʒ", "ɕ", "ʑ", "ʂ", "ʐ",
+    "t͡s", "d͡z", "t͡ʃ", "d͡ʒ", "t͡ɕ", "d͡ʑ", "ʈ͡ʂ", "ɖ͡ʐ", "t͡ʂ", "d͡ʐ",
+    "sʼ", "ʃʼ", "ʂʼ", "ɕʼ", "t͡sʼ", "t͡ʃʼ", "t͡ɕʼ", "t͡ʂʼ",
+  ]
+);
+equal(
+  "the dental diacritic recomputes the trio for dental place",
+  (() => {
+    const bundle = resolver.bundleFor("t\u032A");
+    return [bundle.place, bundle.distributed, bundle.laminal, bundle.apical];
+  })(),
+  ["dental", true, true, false]
+);
+equal(
+  "a place=dental delta resolves to the dental-diacritic bundle",
+  featureDistance(
+    applyFeatureTerms(resolver.bundleFor("t"), [{ kind: "cat", feature: "place", value: "dental" }]).bundle,
+    resolver.bundleFor("t\u032A")
+  ),
+  0
+);
+equal(
+  "the linguolabial bundle is apical coronal with anterior",
+  (() => {
+    const bundle = resolver.bundleFor("t\u033C");
+    return [bundle.place, bundle.distributed, bundle.laminal, bundle.apical, bundle.anterior, derivedFeatures(bundle)];
+  })(),
+  ["linguolabial", false, false, true, true, ["labial", "coronal"]]
+);
+equal(
+  "an explicit laminal term flips an apical vowel trio",
+  (() => {
+    const bundle = applyFeatureTerms(resolver.bundleFor("ɿ"), [
+      { kind: "bool", feature: "laminal", value: true },
+    ]).bundle;
+    return [bundle.apical, bundle.laminal, bundle.distributed];
+  })(),
+  [false, true, true]
+);
+truthy(
+  "saved derived bundles are fixed points of normalization",
+  ["a\u0319", "i\u0319", "u\u0319", "ɿ\u031D", "ᵻ\u031D", "æ\u031E"].every(
+    (sound) => featureDistance(normalizeBundle(resolver.bundleFor(sound)), resolver.bundleFor(sound)) === 0
+  )
+);
+
+// ---- 4b: additive vowel-height tiers ------------------------------------
+// Legacy high/low/atr values are preserved per symbol, so the [+high] and
+// [+low] query sets are exactly the pre-4b sets; the new refinement flags
+// (near_high/close_mid/open_mid/near_low) isolate the vowel-chart rows.
+// ɜ/ɞ keep low=true as the documented legacy exception, and ʌ stays coded
+// at the mid tier so ə > [+back] still lands on it.
+const heightFlags = (sound) => {
+  const bundle = resolver.bundleFor(sound);
+  return [bundle.high, bundle.near_high, bundle.close_mid, bundle.open_mid, bundle.near_low, bundle.low];
+};
+equal("close vowels are high with no refinement", heightFlags("i"), [true, false, false, false, false, false]);
+equal("near-close vowels are high and near_high", heightFlags("ɪ"), [true, true, false, false, false, false]);
+equal("close-mid vowels carry close_mid", heightFlags("e"), [false, false, true, false, false, false]);
+equal("mid vowels carry no height flag", heightFlags("ə"), [false, false, false, false, false, false]);
+equal("open-mid vowels carry open_mid", heightFlags("ɛ"), [false, false, false, true, false, false]);
+equal("ɜ is open-mid and keeps its legacy low", heightFlags("ɜ"), [false, false, false, true, false, true]);
+equal("near-open vowels are low and near_low", heightFlags("æ"), [false, false, false, false, true, true]);
+equal("open vowels are low with no refinement", heightFlags("a"), [false, false, false, false, false, true]);
+equal(
+  "the legacy [+high] set is unchanged",
+  featureMembers(["i", "u", "ɪ", "ʊ", "ᵻ", "ɿ", "e", "ə", "ɛ", "ɜ", "æ", "a"], resolver, [
+    { kind: "bool", feature: "high", value: true },
+  ]),
+  ["i", "u", "ɪ", "ʊ", "ᵻ", "ɿ"]
+);
+equal(
+  "the legacy [+low] set is unchanged",
+  featureMembers(["a", "æ", "ɜ", "ɐ", "ɛ", "e", "i", "ə"], resolver, [
+    { kind: "bool", feature: "low", value: true },
+  ]),
+  ["a", "æ", "ɜ", "ɐ"]
+);
+equal(
+  "height refinements select the chart rows",
+  [
+    featureMembers(["i", "ɪ", "ᵻ", "e", "ə", "ɛ", "æ", "a"], resolver, [
+      { kind: "bool", feature: "near_high", value: true },
+    ]),
+    featureMembers(["i", "ɪ", "e", "o", "ə", "ɛ", "a"], resolver, [
+      { kind: "bool", feature: "close_mid", value: true },
+    ]),
+    featureMembers(["e", "ə", "ɛ", "œ", "ɜ", "ɔ", "æ", "a"], resolver, [
+      { kind: "bool", feature: "open_mid", value: true },
+    ]),
+    featureMembers(["ɛ", "æ", "ɐ", "a", "ɜ"], resolver, [
+      { kind: "bool", feature: "near_low", value: true },
+    ]),
+  ],
+  [["ɪ", "ᵻ"], ["e", "o"], ["ɛ", "œ", "ɜ", "ɔ"], ["æ", "ɐ"]]
+);
+equal(
+  "a [+high] delta raises a lax open-mid vowel to near-close",
+  featureDistance(applyFeatureTerms(resolver.bundleFor("ɛ"), [
+    { kind: "bool", feature: "high", value: true },
+  ]).bundle, resolver.bundleFor("ɪ")),
+  0
+);
+equal(
+  "a [+high] delta raises a tense close-mid vowel to close",
+  featureDistance(applyFeatureTerms(resolver.bundleFor("e"), [
+    { kind: "bool", feature: "high", value: true },
+  ]).bundle, resolver.bundleFor("i")),
+  0
+);
+equal(
+  "a [+low] delta lowers a tense close-mid vowel to open",
+  featureDistance(applyFeatureTerms(resolver.bundleFor("e"), [
+    { kind: "bool", feature: "low", value: true },
+  ]).bundle, resolver.bundleFor("a")),
+  0
+);
+equal(
+  "a [+low] delta lowers a lax central mid vowel to ɜ",
+  featureDistance(applyFeatureTerms(resolver.bundleFor("ə"), [
+    { kind: "bool", feature: "low", value: true },
+  ]).bundle, resolver.bundleFor("ɜ")),
+  0
+);
+equal(
+  "a raised diacritic shifts the height one tier closer",
+  heightFlags("e\u031D"),
+  [true, true, false, false, false, false]
+);
+equal(
+  "a lowered diacritic shifts the height one tier opener",
+  [heightFlags("e\u031E"), heightFlags("ɛ\u031E")],
+  [
+    [false, false, false, false, false, false],
+    [false, false, false, false, true, true],
+  ]
+);
+equal(
+  "raised/lowered at the chart edge clamp to the nearest tier",
+  [heightFlags("i\u031D"), heightFlags("a\u031E")],
+  [heightFlags("i"), heightFlags("a")]
+);
+equal(
+  "an old-shape vowel override migrates its height tier from the legacy bits",
+  (() => {
+    const lax = createFeatureResolver({
+      x: { ...defaultBundle(), syllabic: true, high: true, low: false, atr: false },
+    }).bundleFor("x");
+    return [lax.near_high, lax.close_mid, lax.open_mid, lax.near_low];
+  })(),
+  [true, false, false, false]
+);
+
+// Review fixes: legacy sign-off and ATR/backness deltas keep landing on the
+// same charted sounds as before 4b, because touching a legacy height field
+// re-derives the tier refinements from the resulting legacy bundle.
+truthy(
+  "legacy vowel deltas land on their pre-4b charted sounds",
+  [
+    ["i", "high", false, "e"],
+    ["u", "high", false, "o"],
+    ["ɪ", "high", false, "ɛ"],
+    ["ɪ", "atr", true, "i"],
+    ["i", "atr", false, "ɪ"],
+    ["e", "atr", false, "ɛ"],
+    ["a", "low", false, "e"],
+    ["æ", "low", false, "ɛ"],
+    ["a", "atr", false, "æ"],
+    ["ɜ", "low", false, "ə"],
+    ["ɛ", "back", true, "ʌ"],
+    ["ɐ", "back", true, "ɑ"],
+    ["ə", "atr", true, "ɘ"],
+    ["ɘ", "atr", false, "ə"],
+    ["ʌ", "atr", true, "ɤ"],
+    ["ɚ", "atr", true, "ɝ"],
+  ].every(([sound, feature, value, expected]) => {
+    const delta = applyFeatureTerms(resolver.bundleFor(sound), [{ kind: "bool", feature, value }]);
+    return delta.ok && featureDistance(delta.bundle, resolver.bundleFor(expected)) === 0;
+  })
+);
+equal("a [-high] rule lowers i to e", featureApply("i > [-high]", "ti"), { out: "te" });
+equal("a [+atr] rule lands ɪ on i", featureApply("ɪ > [+atr]", "tɪ"), { out: "ti" });
+equal("ɞ keeps the legacy low exception", heightFlags("ɞ"), [false, false, false, true, false, true]);
+equal(
+  "negative legacy queries match the pre-4b sets",
+  [
+    featureMembers(["i", "ɪ", "e", "ə", "ɛ", "a"], resolver, [{ kind: "bool", feature: "high", value: false }]),
+    featureMembers(["a", "æ", "e", "ɪ", "i"], resolver, [{ kind: "bool", feature: "atr", value: false }]),
+    featureMembers(["i", "ɪ", "e", "ə", "a"], resolver, [
+      { kind: "bool", feature: "high", value: false },
+      { kind: "bool", feature: "low", value: false },
+      { kind: "bool", feature: "near_high", value: false },
+      { kind: "bool", feature: "close_mid", value: false },
+      { kind: "bool", feature: "open_mid", value: false },
+      { kind: "bool", feature: "near_low", value: false },
+    ]),
+    featureMembers(["i", "ɪ", "e", "a"], resolver, [
+      { kind: "bool", feature: "high", value: true },
+      { kind: "bool", feature: "near_high", value: false },
+    ]),
+  ],
+  [["e", "ə", "ɛ", "a"], ["æ", "ɪ"], ["ə"], ["i"]]
+);
+equal(
+  "distributed and negative coronal queries select by articulator",
+  [
+    featureMembers(["t", "s", "θ", "ʃ", "ʂ", "k", "a"], resolver, [
+      { kind: "bool", feature: "distributed", value: true },
+    ]),
+    featureMembers(["t", "s", "θ", "ʃ", "k", "a"], resolver, [
+      { kind: "bool", feature: "apical", value: false },
+    ]),
+  ],
+  [["θ", "ʃ"], ["θ", "ʃ"]]
+);
+
+// ---- 4c: additive length tiers ------------------------------------------
+// long stays the stored coarse boolean (legacy [+long] set unchanged);
+// half_long and extra_short refine it. ˑ is half-long and still long;
+// ː and the macron are long; ˘ and the combining breve are extra-short
+// (previously a null bundle / ignored). Overlong is not distinguished.
+const lengthFlags = (sound) => {
+  const bundle = resolver.bundleFor(sound);
+  return [bundle.extra_short, bundle.half_long, bundle.long];
+};
+equal("a short vowel has no length flags", lengthFlags("a"), [false, false, false]);
+equal("the length mark is long, not half-long", lengthFlags("aː"), [false, false, true]);
+equal("the macron is long, not half-long", lengthFlags("ā"), [false, false, true]);
+equal("the half-long mark is half-long and long", lengthFlags("aˑ"), [false, true, true]);
+equal("the spacing breve is extra-short", lengthFlags("a˘"), [true, false, false]);
+equal("the combining breve is extra-short", lengthFlags("a\u0306"), [true, false, false]);
+equal("the precomposed breve vowel is extra-short", lengthFlags("ă"), [true, false, false]);
+truthy(
+  "every length tier bundle is distinct",
+  featureDistance(resolver.bundleFor("a"), resolver.bundleFor("aˑ")) > 0 &&
+    featureDistance(resolver.bundleFor("aˑ"), resolver.bundleFor("aː")) > 0 &&
+    featureDistance(resolver.bundleFor("a"), resolver.bundleFor("a˘")) > 0 &&
+    featureDistance(resolver.bundleFor("a˘"), resolver.bundleFor("aː")) > 0
+);
+equal(
+  "the legacy [+long] set is unchanged (half-long counts)",
+  featureMembers(["a", "aː", "aˑ", "ā", "a˘", "t", "tː"], resolver, [
+    { kind: "bool", feature: "long", value: true },
+  ]),
+  ["aː", "aˑ", "ā", "tː"]
+);
+equal(
+  "a [+long] delta on a half-long vowel leaves the tier half-long",
+  featureDistance(applyFeatureTerms(resolver.bundleFor("aˑ"), [
+    { kind: "bool", feature: "long", value: true },
+  ]).bundle, resolver.bundleFor("aˑ")),
+  0
+);
+equal(
+  "a [+long] delta on an extra-short vowel lands on long",
+  featureDistance(applyFeatureTerms(resolver.bundleFor("a˘"), [
+    { kind: "bool", feature: "long", value: true },
+  ]).bundle, resolver.bundleFor("aː")),
+  0
+);
+equal(
+  "a [−long] delta on a half-long vowel lands on short",
+  featureDistance(applyFeatureTerms(resolver.bundleFor("aˑ"), [
+    { kind: "bool", feature: "long", value: false },
+  ]).bundle, resolver.bundleFor("a")),
+  0
+);
+equal(
+  "a [+half_long] delta lands on the half-long bundle",
+  featureDistance(applyFeatureTerms(resolver.bundleFor("a"), [
+    { kind: "bool", feature: "half_long", value: true },
+  ]).bundle, resolver.bundleFor("aˑ")),
+  0
+);
+equal(
+  "a [−half_long] delta on a half-long vowel lands on long",
+  featureDistance(applyFeatureTerms(resolver.bundleFor("aˑ"), [
+    { kind: "bool", feature: "half_long", value: false },
+  ]).bundle, resolver.bundleFor("aː")),
+  0
+);
+equal(
+  "a [+extra_short] delta lands on the extra-short bundle",
+  featureDistance(applyFeatureTerms(resolver.bundleFor("aː"), [
+    { kind: "bool", feature: "extra_short", value: true },
+  ]).bundle, resolver.bundleFor("a˘")),
+  0
+);
+equal(
+  "an old-shape long override gains the tier defaults",
+  (() => {
+    const bundle = createFeatureResolver({ x: { ...defaultBundle(), long: true } }).bundleFor("x");
+    return [bundle.half_long, bundle.extra_short, bundle.long];
+  })(),
+  [false, false, true]
+);
+
+equal("overlong is not distinguished from long", lengthFlags("aːː"), lengthFlags("aː"));
+equal(
+  "an uncharted spacing breve stays one segment",
+  featureCtx.tokenize("ta˘ta"),
+  ["t", "a˘", "t", "a"]
+);
+equal(
+  "an uncharted combining breve stays one segment",
+  featureCtx.tokenize("ta\u0306ta"),
+  ["t", "ă", "t", "a"]
+);
+
+// An old-shape project (bundles written before the feat-4 keys existed)
+// migrates on load: curated values are filled for the missing keys, a
+// [+high] rule still derives, and a second load/save is a fixed point.
+const legacyBundleFor = (sound) => {
+  const bundle = { ...resolver.bundleFor(sound) };
+  for (const key of [
+    "strident", "distributed", "apical", "laminal",
+    "near_high", "close_mid", "open_mid", "near_low",
+    "half_long", "extra_short",
+  ]) {
+    delete bundle[key];
+  }
+  return bundle;
+};
+const migratedInventory = {
+  consonants: makeChart(["Fricative"], ["Alveolar"], [["Fricative", "Alveolar", ["s"]]]),
+  vowels: makeChart(
+    ["Open-mid", "Near-close"],
+    ["Front"],
+    [
+      ["Open-mid", "Front", ["ɛ"]],
+      ["Near-close", "Front", ["ɪ"]],
+    ]
+  ),
+};
+const migratedProject = ensureProject({
+  title: "Legacy overrides",
+  languages: [
+    {
+      id: "root",
+      name: "Root",
+      parentId: null,
+      inventory: migratedInventory,
+      soundChanges: [{ id: "r1", notation: "ɛ > [+high]", note: "", enabled: true }],
+      allophony: [],
+      featureOverrides: {
+        s: legacyBundleFor("s"),
+        ɛ: legacyBundleFor("ɛ"),
+        ɿ: legacyBundleFor("ɿ"),
+        "aˑ": legacyBundleFor("aˑ"),
+      },
+      vocabulary: [],
+    },
+  ],
+});
+const migratedOverrides = migratedProject.languages[0].featureOverrides;
+equal(
+  "legacy overrides gain the curated feat-4 values on load",
+  [
+    migratedOverrides.s.strident,
+    migratedOverrides["ɛ"].open_mid,
+    migratedOverrides["ɿ"].apical,
+    migratedOverrides["aˑ"].half_long,
+    migratedOverrides["aˑ"].long,
+  ],
+  [true, true, true, true, true]
+);
+equal(
+  "migrated overrides are a fixed point of a second load",
+  ensureProject(structuredClone(migratedProject)).languages[0].featureOverrides,
+  migratedOverrides
+);
+const migratedCtx = contextForInventory(migratedInventory, migratedOverrides);
+const migratedRule = compileRule("ɛ > [+high]", migratedCtx);
+equal(
+  "a legacy [+high] rule derives after migration",
+  migratedRule.ok
+    ? applyRule(migratedCtx.tokenize("sɛ"), migratedRule.rule, migratedCtx).tokens.join("")
+    : migratedRule.error,
+  "sɪ"
+);
+equal(
+  "a legacy override still answers [+strident] queries",
+  featureMembers(["s", "a"], createFeatureResolver(migratedOverrides), [
+    { kind: "bool", feature: "strident", value: true },
+  ]),
+  ["s"]
+);
+
+// Review fixes: a legacy override whose own fields disagree with the
+// curated symbol migrates from those fields, not from the curated bundle —
+// and the result is a fixed point under a second load.
+const customLegacyProject = ensureProject({
+  title: "Custom legacy overrides",
+  languages: [
+    {
+      id: "root",
+      name: "Root",
+      parentId: null,
+      inventory: defaultInventory(),
+      soundChanges: [],
+      allophony: [],
+      featureOverrides: {
+        s: { ...legacyBundleFor("s"), place: "postalveolar" },
+        ɛ: { ...legacyBundleFor("ɛ"), high: true },
+        "aˑ": { ...legacyBundleFor("aˑ"), long: false },
+      },
+      vocabulary: [],
+    },
+  ],
+});
+const customLegacyOverrides = customLegacyProject.languages[0].featureOverrides;
+equal(
+  "custom legacy fields win over the curated migration fill",
+  [
+    customLegacyOverrides.s.place,
+    customLegacyOverrides.s.distributed,
+    customLegacyOverrides.s.laminal,
+    customLegacyOverrides.s.apical,
+    customLegacyOverrides["ɛ"].high,
+    customLegacyOverrides["ɛ"].near_high,
+    customLegacyOverrides["ɛ"].open_mid,
+    customLegacyOverrides["aˑ"].half_long,
+    customLegacyOverrides["aˑ"].long,
+  ],
+  ["postalveolar", true, true, false, true, true, false, false, false]
+);
+equal(
+  "custom migrated overrides are a fixed point of a second load",
+  ensureProject(structuredClone(customLegacyProject)).languages[0].featureOverrides,
+  customLegacyOverrides
+);
+equal(
+  "an [+open_mid] delta clears an inherited low and lands on ɛ",
+  featureDistance(
+    applyFeatureTerms(resolver.bundleFor("æ"), [{ kind: "bool", feature: "open_mid", value: true }]).bundle,
+    resolver.bundleFor("ɛ")
+  ),
+  0
+);
+
 const lowFrontCtx = contextForInventory({
   consonants: makeChart(["Plosive"], ["Bilabial"], [["Plosive", "Bilabial", ["p"]]]),
   vowels: makeChart(
@@ -4707,6 +5286,39 @@ truthy(
   allophoneTable(syntheticProject, "only").rows.some(
     (row) => row.phoneme === "p" && row.allophone === "pʰ"
   )
+);
+
+const laminalSurface = surfaceForForm("at", allophonyFor(["t > [+laminal]"]), "only");
+equal("allophony synthesizes the laminal diacritic", laminalSurface.text, "at\u033B");
+equal(
+  "allophony synthesizes linguolabial place under a laminal delta",
+  surfaceForForm("at", allophonyFor(["t > [place=linguolabial +laminal]"]), "only").text,
+  "at\u033C\u033B"
+);
+
+equal(
+  "allophony synthesizes the half-long mark for a half-long target",
+  surfaceForForm("a", allophonyFor(["a > [+half_long]"]), "only").text,
+  "aˑ"
+);
+equal(
+  "allophony synthesizes long with the length mark, not half-long",
+  surfaceForForm("a", allophonyFor(["a > [+long]"]), "only").text,
+  "aː"
+);
+equal(
+  "allophony synthesizes extra-short with the combining breve",
+  surfaceForForm("a", allophonyFor(["a > [+extra_short]"]), "only").text,
+  "a\u0306"
+);
+equal(
+  "synthesis replaces a length mark instead of stacking a second one",
+  [
+    surfaceForForm("aː", allophonyFor(["aː > [+extra_short]"]), "only").text,
+    surfaceForForm("aˑ", allophonyFor(["aˑ > [-half_long]"]), "only").text,
+    surfaceForForm("aː", allophonyFor(["aː > [+half_long]"]), "only").text,
+  ],
+  ["a\u0306", "aː", "aˑ"]
 );
 
 const assimilatedSurface = surfaceForForm(
@@ -6260,6 +6872,11 @@ const gluedEjective = "k\u0361x\u02BC\u02D0";
 equal("glued ejective affricates keep tie, release, and length", ipaToXSampa(gluedEjective), "k_x_>:");
 equal("the glued ejective affricate round-trips", xSampaToIPA(ipaToXSampa(gluedEjective)), gluedEjective);
 equal("unknown characters pass through unchanged", [ipaToXSampa("a;b"), xSampaToIPA("$")], ["a;b", "$"]);
+equal(
+  "both breve spellings encode to the extra-short diacritic",
+  [ipaToXSampa("a˘"), ipaToXSampa("a\u0306"), xSampaToIPA("a_X")],
+  ["a_X", "a_X", "a\u0306"]
+);
 equal("empty and null input stay empty", [ipaToXSampa(""), xSampaToIPA(""), ipaToXSampa(null), xSampaToIPA(null)], ["", "", "", ""]);
 equal(
   "NFC accented letters encode through their combining mark",

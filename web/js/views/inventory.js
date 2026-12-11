@@ -582,6 +582,7 @@ const FEATURE_GROUPS = [
       "consonantal",
       "sonorant",
       "continuant",
+      "strident",
       "nasal",
       "lateral",
       "trill",
@@ -597,8 +598,12 @@ const FEATURE_GROUPS = [
     names: ["voice", "spread_glottis", "constricted_glottis"],
   },
   {
+    title: "Coronal",
+    names: ["distributed", "apical", "laminal"],
+  },
+  {
     title: "Vowel",
-    names: ["high", "low", "back", "central", "round", "atr", "long"],
+    names: ["high", "low", "near_high", "close_mid", "open_mid", "near_low", "back", "central", "round", "atr", "long", "half_long", "extra_short"],
   },
   {
     title: "Secondary articulation",
@@ -801,8 +806,68 @@ function openFeatureEditor(ctx, sound) {
         const derived = root.querySelector("[data-feature-derived]");
         if (derived) derived.innerHTML = derivedFeatureMarkup(current);
       };
+      // The trio, height refinements, and length tiers are single axes:
+      // flipping one select flips its companions to match, so a lone
+      // toggle is not silently reverted by canonicalize priority on save.
+      const setFeatureSelect = (name, value) => {
+        const select = root.querySelector(`[data-feature="${name}"]`);
+        if (select) select.value = value;
+      };
+      const syncCompanions = (changed) => {
+        const name = changed?.dataset?.feature;
+        const value = changed?.value;
+        if (!name || value === undefined) return;
+        if (name === "distributed" || name === "laminal") {
+          if (value === "+") { setFeatureSelect("distributed", "+"); setFeatureSelect("laminal", "+"); setFeatureSelect("apical", "-"); }
+          else if (value === "-") { setFeatureSelect("distributed", "-"); setFeatureSelect("laminal", "-"); setFeatureSelect("apical", "+"); }
+        } else if (name === "apical") {
+          if (value === "+") { setFeatureSelect("distributed", "-"); setFeatureSelect("laminal", "-"); }
+          else if (value === "-") { setFeatureSelect("distributed", "+"); setFeatureSelect("laminal", "+"); }
+        } else if (name === "half_long") {
+          if (value === "+") { setFeatureSelect("long", "+"); setFeatureSelect("extra_short", "-"); }
+        } else if (name === "extra_short") {
+          if (value === "+") { setFeatureSelect("long", "-"); setFeatureSelect("half_long", "-"); }
+        } else if (name === "long") {
+          if (value === "+") setFeatureSelect("extra_short", "-");
+          else if (value === "-") setFeatureSelect("half_long", "-");
+        } else if (name === "near_high") {
+          if (value === "+") { setFeatureSelect("high", "+"); setFeatureSelect("low", "-"); setFeatureSelect("close_mid", "-"); setFeatureSelect("open_mid", "-"); setFeatureSelect("near_low", "-"); }
+        } else if (name === "near_low") {
+          if (value === "+") { setFeatureSelect("low", "+"); setFeatureSelect("high", "-"); setFeatureSelect("near_high", "-"); setFeatureSelect("close_mid", "-"); setFeatureSelect("open_mid", "-"); }
+        } else if (name === "close_mid") {
+          if (value === "+") { setFeatureSelect("high", "-"); setFeatureSelect("low", "-"); setFeatureSelect("near_high", "-"); setFeatureSelect("open_mid", "-"); setFeatureSelect("near_low", "-"); }
+        } else if (name === "open_mid") {
+          if (value === "+") {
+            setFeatureSelect("high", "-"); setFeatureSelect("near_high", "-"); setFeatureSelect("close_mid", "-"); setFeatureSelect("near_low", "-");
+            // Open-mid clears low too — except the ɜ/ɞ pattern (lax,
+            // central), which keeps its legacy low.
+            const atr = root.querySelector('[data-feature="atr"]')?.value;
+            const central = root.querySelector('[data-feature="central"]')?.value;
+            if (!(atr === "-" && central === "+")) setFeatureSelect("low", "-");
+          }
+        } else if (name === "high") {
+          if (value === "+") { setFeatureSelect("low", "-"); setFeatureSelect("near_low", "-"); setFeatureSelect("close_mid", "-"); setFeatureSelect("open_mid", "-"); }
+          else if (value === "-") setFeatureSelect("near_high", "-");
+        } else if (name === "low") {
+          if (value === "+") {
+            setFeatureSelect("high", "-");
+            setFeatureSelect("near_high", "-");
+            setFeatureSelect("close_mid", "-");
+            const atr = root.querySelector('[data-feature="atr"]')?.value;
+            const central = root.querySelector('[data-feature="central"]')?.value;
+            if (atr === "-" && central === "+") { setFeatureSelect("open_mid", "+"); setFeatureSelect("near_low", "-"); }
+            else if (atr === "-") { setFeatureSelect("near_low", "+"); setFeatureSelect("open_mid", "-"); }
+            else { setFeatureSelect("near_low", "-"); setFeatureSelect("open_mid", "-"); }
+          } else if (value === "-") {
+            setFeatureSelect("near_low", "-");
+          }
+        }
+      };
       root.querySelector(".feature-editor")?.addEventListener("submit", (event) => event.preventDefault());
-      root.querySelector(".feature-editor")?.addEventListener("change", refreshPreview);
+      root.querySelector(".feature-editor")?.addEventListener("change", (event) => {
+        syncCompanions(event.target);
+        refreshPreview();
+      });
       root.querySelector("[data-feature-cancel]")?.addEventListener("click", close);
       root.querySelector("[data-feature-save]")?.addEventListener("click", () => {
         const current = readBundle();
