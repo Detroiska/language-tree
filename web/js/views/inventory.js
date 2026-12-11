@@ -603,7 +603,7 @@ const FEATURE_GROUPS = [
   },
   {
     title: "Vowel",
-    names: ["high", "low", "back", "central", "round", "atr", "long"],
+    names: ["high", "low", "near_high", "close_mid", "open_mid", "near_low", "back", "central", "round", "atr", "long"],
   },
   {
     title: "Secondary articulation",

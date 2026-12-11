@@ -85,9 +85,17 @@ export const FEATURE_DEFINITIONS = {
   radical: { type: "derived", from: "place", values: ["pharyngeal"] },
   laryngeal: { type: "derived", from: "place", values: ["glottal"] },
 
-  // Vowel features. These are null on consonants.
+  // Vowel features. These are null on consonants. `high`/`low` are the
+  // legacy coarse pair (near-close counts as high, near-open as low, exactly
+  // as before 4b); the refinement flags isolate the seven chart rows:
+  // close = high, near-close = high+near_high, close-mid, mid = none of
+  // them, open-mid, near-open = low+near_low, open = low.
   high: { type: "boolean", label: "high" },
   low: { type: "boolean", label: "low" },
+  near_high: { type: "boolean", label: "near high" },
+  close_mid: { type: "boolean", label: "close-mid" },
+  open_mid: { type: "boolean", label: "open-mid" },
+  near_low: { type: "boolean", label: "near low" },
   back: { type: "boolean", label: "back" },
   central: { type: "boolean", label: "central" },
   round: { type: "boolean", label: "round" },
@@ -312,6 +320,87 @@ function canonicalizeBundle(input, explicit = null) {
     bundle.laminal = null;
   }
 
+  // Vowel-height tiers (4b, additive). The refinement flags refine the
+  // legacy coarse pair: near_high implies high, near_low implies low, and
+  // close_mid/open_mid are the mid-low tiers with neither. When an operation
+  // explicitly touches height, the touched axis wins and the conflicting
+  // refinements are cleared; a coarse [+high] also re-derives near_high
+  // from ATR (tense ➜ close, lax ➜ near-close), which is exactly where the
+  // pre-4b bundles landed (ɛ[+high] = ɪ, e[+high] = i). A coarse [+low]
+  // lowers to the open tier for tense vowels, to near-open for lax
+  // non-central ones (ɛ[+low] = æ), and to open-mid for lax central ones
+  // (ə[+low] = ɜ, which keeps its legacy low). Deltas that do not touch
+  // height (e.g. [+atr], [+back]) leave the tiers alone, so a height tier
+  // only moves when the rule actually changes height. An explicit
+  // open_mid does not clear low: ɜ/ɞ carry both, preserving the legacy
+  // [+low] set. Bundles with no boolean height stay null throughout.
+  {
+    const tierFlags = ["near_high", "close_mid", "open_mid", "near_low"];
+    const heightTouched = explicit && ["high", "low", ...tierFlags].some((name) => typeof explicit[name] === "boolean");
+    if (heightTouched) {
+      if (explicit.near_high === true) {
+        bundle.high = true;
+        bundle.low = false;
+        bundle.near_low = false;
+        bundle.close_mid = false;
+        bundle.open_mid = false;
+      } else if (explicit.near_low === true) {
+        bundle.low = true;
+        bundle.high = false;
+        bundle.near_high = false;
+        bundle.close_mid = false;
+        bundle.open_mid = false;
+      } else if (explicit.close_mid === true) {
+        bundle.high = false;
+        bundle.low = false;
+        bundle.near_high = false;
+        bundle.open_mid = false;
+        bundle.near_low = false;
+      } else if (explicit.open_mid === true) {
+        bundle.high = false;
+        bundle.near_high = false;
+        bundle.close_mid = false;
+        bundle.near_low = false;
+        if (typeof explicit.low === "boolean") bundle.low = explicit.low;
+      } else {
+        if (explicit.high === true) {
+          bundle.low = false;
+          bundle.near_low = false;
+          bundle.close_mid = false;
+          bundle.open_mid = false;
+          bundle.near_high = bundle.atr === false;
+        } else if (explicit.high === false) {
+          bundle.near_high = false;
+        }
+        if (explicit.low === true && explicit.high !== true) {
+          bundle.high = false;
+          bundle.near_high = false;
+          bundle.close_mid = false;
+          if (bundle.atr === false && bundle.central === true) {
+            bundle.open_mid = true;
+            bundle.near_low = false;
+          } else if (bundle.atr === false) {
+            bundle.near_low = true;
+            bundle.open_mid = false;
+          } else {
+            bundle.near_low = false;
+            bundle.open_mid = false;
+          }
+        } else if (explicit.low === false && explicit.high !== true) {
+          bundle.near_low = false;
+        }
+      }
+    } else {
+      if (bundle.near_high === true) bundle.high = true;
+      if (bundle.near_low === true) bundle.low = true;
+    }
+    if (bundle.high === true || bundle.high === false || bundle.low === true || bundle.low === false) {
+      for (const name of tierFlags) {
+        if (bundle[name] === null || bundle[name] === undefined) bundle[name] = false;
+      }
+    }
+  }
+
   // Central and back describe the same axis. An explicit back assignment must
   // win over an inherited central value: without the `explicit` guard,
   // `ə > [+back]` set back=true and then erased it because central was still
@@ -444,6 +533,10 @@ function vowel(patch = {}) {
     anterior: null,
     high: false,
     low: false,
+    near_high: false,
+    close_mid: false,
+    open_mid: false,
+    near_low: false,
     back: false,
     central: false,
     round: false,
@@ -454,16 +547,24 @@ function vowel(patch = {}) {
   }, patch);
 }
 
-// A compact vowel shorthand: height is "high" | "near-high" | "mid" | "low".
+// A compact vowel shorthand: height is one of the seven chart tiers
+// ("close" | "near-close" | "close-mid" | "mid" | "open-mid" | "near-open" |
+// "open"). The legacy coarse pair is derived from the tier here so that
+// [+high] still selects close+near-close and [+low] near-open+open, exactly
+// as before 4b; a patch may override either (ɜ/ɞ keep low=true, see below).
 function v(height, backness, rounded, patch = {}) {
   const { lax = false, ...rest } = patch;
   const base = {
-    high: height === "high" || height === "near-high",
-    low: height === "low",
+    high: height === "close" || height === "near-close",
+    near_high: height === "near-close",
+    close_mid: height === "close-mid",
+    open_mid: height === "open-mid",
+    near_low: height === "near-open",
+    low: height === "near-open" || height === "open",
     back: backness === "back",
     central: backness === "central",
     round: rounded,
-    atr: height !== "near-high" && !lax,
+    atr: height !== "near-close" && !lax,
   };
   return vowel({ ...base, ...rest });
 }
@@ -643,49 +744,50 @@ export const IPA_FEATURES = {
   "k͡xʼ": ejective("velar", { delayed_release: true }),
   "q͡χʼ": ejective("uvular", { delayed_release: true }),
 
-  // Vowels.
-  i: v("high", "front", false),
-  y: v("high", "front", true),
-  ɨ: v("high", "central", false),
-  ʉ: v("high", "central", true),
-  ɯ: v("high", "back", false),
-  u: v("high", "back", true),
-  ɪ: v("near-high", "front", false, { lax: true }),
-  ʏ: v("near-high", "front", true, { lax: true }),
-  ʊ: v("near-high", "back", true, { lax: true }),
-  e: v("mid", "front", false),
-  ø: v("mid", "front", true),
-  ɘ: v("mid", "central", false),
-  ɵ: v("mid", "central", true),
-  ɤ: v("mid", "back", false),
-  o: v("mid", "back", true),
+  // Vowels, by chart tier. ɜ/ɞ are open-mid but keep low=true: that is the
+  // legacy [+low] set, preserved exactly (see the height comment above).
+  // ʌ stays at the mid tier (no refinement flags) so that ə > [+back]
+  // keeps landing on it, as it did before the tiers existed.
+  i: v("close", "front", false),
+  y: v("close", "front", true),
+  ɨ: v("close", "central", false),
+  ʉ: v("close", "central", true),
+  ɯ: v("close", "back", false),
+  u: v("close", "back", true),
+  ɪ: v("near-close", "front", false, { lax: true }),
+  ʏ: v("near-close", "front", true, { lax: true }),
+  ʊ: v("near-close", "back", true, { lax: true }),
+  e: v("close-mid", "front", false),
+  ø: v("close-mid", "front", true),
+  ɘ: v("close-mid", "central", false),
+  ɵ: v("close-mid", "central", true),
+  ɤ: v("close-mid", "back", false),
+  o: v("close-mid", "back", true),
   ə: v("mid", "central", false, { atr: false }),
-  ɛ: v("mid", "front", false, { lax: true }),
-  œ: v("mid", "front", true, { lax: true }),
-  // The height scale has no open-mid tier: ɜ/ɞ are low + lax so they stay
-  // distinct from ə (mid, −atr) and ɐ (low, +atr), parallel to æ.
-  ɜ: v("low", "central", false, { lax: true }),
-  ɞ: v("low", "central", true, { lax: true }),
+  ɛ: v("open-mid", "front", false, { lax: true }),
+  œ: v("open-mid", "front", true, { lax: true }),
+  ɜ: v("open-mid", "central", false, { lax: true, low: true }),
+  ɞ: v("open-mid", "central", true, { lax: true, low: true }),
   ʌ: v("mid", "back", false, { lax: true }),
-  ɔ: v("mid", "back", true, { lax: true }),
-  æ: v("low", "front", false, { atr: false }),
-  ɐ: v("low", "central", false),
-  a: v("low", "front", false),
-  ɶ: v("low", "front", true),
-  ɑ: v("low", "back", false),
-  ɒ: v("low", "back", true),
+  ɔ: v("open-mid", "back", true, { lax: true }),
+  æ: v("near-open", "front", false, { atr: false }),
+  ɐ: v("near-open", "central", false),
+  a: v("open", "front", false),
+  ɶ: v("open", "front", true),
+  ɑ: v("open", "back", false),
+  ɒ: v("open", "back", true),
   ɚ: v("mid", "central", false, { atr: false, rhotic: true }),
   ɝ: v("mid", "central", false, { rhotic: true }),
-  ᵻ: v("near-high", "central", false, { atr: false }),
-  ᵿ: v("near-high", "central", true, { atr: false }),
-  ɩ: v("near-high", "front", false, { atr: false }),
-  ɷ: v("near-high", "back", true, { atr: false }),
-  ᴀ: v("low", "central", false),
-  ᴇ: v("mid", "central", false),
-  ɿ: v("high", "central", false, { atr: false, apical: true }),
-  ʅ: v("high", "central", false, { atr: false, apical: true }),
-  ʮ: v("high", "central", true, { atr: false, apical: true }),
-  ʯ: v("high", "central", true, { atr: false, apical: true }),
+  ᵻ: v("near-close", "central", false, { atr: false }),
+  ᵿ: v("near-close", "central", true, { atr: false }),
+  ɩ: v("near-close", "front", false, { atr: false }),
+  ɷ: v("near-close", "back", true, { atr: false }),
+  ᴀ: v("near-open", "central", false),
+  ᴇ: v("close-mid", "central", false),
+  ɿ: v("near-close", "central", false, { atr: false, apical: true }),
+  ʅ: v("near-close", "central", false, { atr: false, apical: true }),
+  ʮ: v("near-close", "central", true, { atr: false, apical: true }),
+  ʯ: v("near-close", "central", true, { atr: false, apical: true }),
 };
 
 const MODIFIER_DELTAS = {
@@ -721,6 +823,11 @@ const MODIFIER_DELTAS = {
   "\u033B": { apical: false, laminal: true, distributed: true },
   // Linguolabial is articulated against the upper lip: its own place.
   "\u033C": { place: "linguolabial" },
+  // Raised/lowered are relative: applyModifier shifts the height tier by
+  // one step instead of assigning an absolute value, so the static delta
+  // is empty and synthesis does not spell with them (see applyModifier).
+  "\u031D": {},
+  "\u031E": {},
   // A macron is the common ASCII-friendly way to write a long vowel.
   "\u0304": { long: true },
   "\u0301": {},
@@ -738,7 +845,41 @@ const IGNORED_MARKS = new Set([
 
 const MODIFIER_CHARS = new Set(Object.keys(MODIFIER_DELTAS));
 
+const HEIGHT_TIERS = ["close", "near-close", "close-mid", "mid", "open-mid", "near-open", "open"];
+
+function heightTierOf(bundle) {
+  if (bundle.near_high === true) return "near-close";
+  if (bundle.high === true) return "close";
+  if (bundle.close_mid === true) return "close-mid";
+  if (bundle.open_mid === true) return "open-mid";
+  if (bundle.near_low === true) return "near-open";
+  if (bundle.low === true) return "open";
+  if (bundle.high === false && bundle.low === false) return "mid";
+  return null;
+}
+
+function setHeightTier(bundle, tier) {
+  bundle.high = tier === "close" || tier === "near-close";
+  bundle.near_high = tier === "near-close";
+  bundle.close_mid = tier === "close-mid";
+  bundle.open_mid = tier === "open-mid";
+  bundle.near_low = tier === "near-open";
+  bundle.low = tier === "near-open" || tier === "open";
+}
+
 function applyModifier(bundle, char) {
+  if (char === "\u031D" || char === "\u031E") {
+    // Raised/lowered: one tier step toward close/open, clamped at the
+    // chart edges. A segment with no height tier (a consonant) is unchanged
+    // but still yields its base bundle, like the other relative marks.
+    const tier = heightTierOf(bundle);
+    if (tier) {
+      const index = HEIGHT_TIERS.indexOf(tier);
+      const next = HEIGHT_TIERS[Math.min(HEIGHT_TIERS.length - 1, Math.max(0, index + (char === "\u031D" ? -1 : 1)))];
+      setHeightTier(bundle, next);
+    }
+    return true;
+  }
   const delta = MODIFIER_DELTAS[char];
   if (!delta) return false;
   Object.assign(bundle, delta);
