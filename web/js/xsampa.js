@@ -212,7 +212,7 @@ const MODIFIERS = {
   "\u0339": "_O", "\u031E": "_o", "\u031C": "_c", "\u033D": "_x",
   "\u0306": "_X", "\u0308": "_\"", "\u031F": "_+", "\u0321": "_-",
   "\u030C": "_/", "\u0302": "_\\", "\u032F": "_^", "\u031A": "_}",
-  "\u0318": "_A", "\u033A": "_a", "\u0334": "_e", "\u0319": "_q",
+  "\u0318": "_A", "\u033A": "_a", "\u0334": "_e", "\u0319": "_q", "\u02D8": "_X",
   "\u031D": "_r", "\u0301": "_H", "\u0300": "_L", "\u0304": "_M",
   "\u030F": "_B", "\u030B": "_T", "\u1DC4": "_H_T", "\u1DC5": "_B_L",
   "\u1DC8": "_R_F", "\u0303": "~", "\u0329": "=", "\u02DE": "`",
@@ -260,12 +260,17 @@ function bindUnderscore(out, text, index, lastX) {
 // Encode aliases fold onto a different glyph (script-g becomes plain g, for
 // example), so a modifier chunk's round trip compares those documented
 // canonical folds rather than the literal input.
-const DECODE_ALIASES = { "\u0261": "g", "\u0269": "\u026A", "\u0277": "\u028A", "\u1D00": "\u0251", "\u1D07": "\u025B" };
+// The combining breve is the decode spelling of _X; fold it onto the
+// spacing breve here so the encoder round-trip guard sees both
+// spellings of extra-short as one canonical form.
+const DECODE_ALIASES = { "\u0261": "g", "\u0269": "\u026A", "\u0277": "\u028A", "\u1D00": "\u0251", "\u1D07": "\u025B", "\u0306": "\u02D8" };
 
 function foldDecodeAliases(text) {
   let result = text.normalize("NFC");
   for (const [from, to] of Object.entries(DECODE_ALIASES)) result = result.replaceAll(from, to);
-  return result;
+  // Precomposed breve vowels (ă) hide the combining breve from the fold
+  // above; decompose once more so both spellings fold to the spacing breve.
+  return result.normalize("NFD").replaceAll("\u0306", "\u02D8").normalize("NFC");
 }
 
 export function ipaToXSampa(text) {

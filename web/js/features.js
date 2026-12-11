@@ -253,6 +253,33 @@ export function normalizeBundle(raw) {
   return canonicalizeBundle(bundle, raw);
 }
 
+// The tier refinements of every curated vowel are a function of its legacy
+// fields (high/low/atr/back/central/round/rhotic): that is what lets a
+// partial delta re-derive them and keep landing on the pre-4b charted sound
+// (i[−high] → e, ɪ[+atr] → i, ɛ[+back] → ʌ). Complete records (editor saves,
+// old overrides via normalizeFeatureOverrides) are exempt — see the height
+// block in canonicalizeBundle.
+function heightTierForLegacy(bundle) {
+  if (bundle.high === true) return bundle.atr === false ? "near-close" : "close";
+  if (bundle.low === true) {
+    if (bundle.atr === false) return bundle.central === true ? "open-mid" : "near-open";
+    return bundle.central === true && bundle.round === false ? "near-open" : "open";
+  }
+  if (bundle.atr === true) {
+    return bundle.rhotic === true && bundle.central === true ? "mid" : "close-mid";
+  }
+  if (bundle.back === false && bundle.central === false) return "open-mid";
+  if (bundle.back === true && bundle.round === true) return "open-mid";
+  return "mid";
+}
+
+function applyHeightTier(bundle, tier) {
+  bundle.near_high = tier === "near-close";
+  bundle.close_mid = tier === "close-mid";
+  bundle.open_mid = tier === "open-mid";
+  bundle.near_low = tier === "near-open";
+}
+
 // Keep the bundle internally coherent. `explicit` is the record being applied:
 // an explicit anterior value is preserved, otherwise it follows place.
 function canonicalizeBundle(input, explicit = null) {
@@ -316,11 +343,26 @@ function canonicalizeBundle(input, explicit = null) {
   } else if (
     bundle.syllabic === true &&
     bundle.place === null &&
-    (explicit?.apical === true || bundle.apical === true)
+    (explicit &&
+      (explicit.apical === true || explicit.apical === false ||
+        explicit.laminal === true || explicit.laminal === false ||
+        explicit.distributed === true || explicit.distributed === false) ||
+      bundle.apical === true || bundle.apical === false ||
+      bundle.laminal === true || bundle.laminal === false ||
+      bundle.distributed === true || bundle.distributed === false)
   ) {
-    bundle.distributed = false;
-    bundle.laminal = false;
-    bundle.apical = true;
+    // Syllabic segments carry an explicit trio (the apical vowels, or a
+    // user delta/override): resolve it with the same priority as coronals.
+    let laminalValue;
+    if (explicit && (explicit.laminal === true || explicit.laminal === false)) laminalValue = explicit.laminal;
+    else if (explicit && (explicit.distributed === true || explicit.distributed === false)) laminalValue = explicit.distributed;
+    else if (explicit && (explicit.apical === true || explicit.apical === false)) laminalValue = !explicit.apical;
+    else if (bundle.laminal === true || bundle.laminal === false) laminalValue = bundle.laminal;
+    else if (bundle.distributed === true || bundle.distributed === false) laminalValue = bundle.distributed;
+    else laminalValue = !bundle.apical;
+    bundle.distributed = laminalValue;
+    bundle.laminal = laminalValue;
+    bundle.apical = !laminalValue;
   } else {
     bundle.distributed = null;
     bundle.apical = null;
@@ -329,79 +371,87 @@ function canonicalizeBundle(input, explicit = null) {
 
   // Vowel-height tiers (4b, additive). The refinement flags refine the
   // legacy coarse pair: near_high implies high, near_low implies low, and
-  // close_mid/open_mid are the mid-low tiers with neither. When an operation
-  // explicitly touches height, the touched axis wins and the conflicting
-  // refinements are cleared; a coarse [+high] also re-derives near_high
-  // from ATR (tense ➜ close, lax ➜ near-close), which is exactly where the
-  // pre-4b bundles landed (ɛ[+high] = ɪ, e[+high] = i). A coarse [+low]
-  // lowers to the open tier for tense vowels, to near-open for lax
-  // non-central ones (ɛ[+low] = æ), and to open-mid for lax central ones
-  // (ə[+low] = ɜ, which keeps its legacy low). Deltas that do not touch
-  // height (e.g. [+atr], [+back]) leave the tiers alone, so a height tier
-  // only moves when the rule actually changes height. An explicit
-  // open_mid does not clear low: ɜ/ɞ carry both, preserving the legacy
-  // [+low] set. Bundles with no boolean height stay null throughout.
+  // close_mid/open_mid are the mid-low tiers with neither. Three cases:
+  // - An explicit tier term ([+open_mid] and kin) wins over the coarse
+  //   pair, clearing the conflicts — except that explicit open_mid does
+  //   not clear low, so ɜ/ɞ keep both and the legacy [+low] set is exact.
+  // - A partial delta touching a legacy field (high/low/atr/back/central/
+  //   round/rhotic) re-derives the refinements from the resulting legacy
+  //   bundle (heightTierForLegacy), which is exactly where the pre-4b
+  //   bundles landed: i[−high] = e, ɪ[+atr] = i, ɛ[+back] = ʌ, ə[+low] = ɜ.
+  //   (The one exception is the apical flag itself, which travels with
+  //   the segment: lowering an apical vowel has no charted counterpart.)
+  // - A complete record (every height field boolean, as the feature
+  //   editor saves) is respected verbatim apart from the implications
+  //   below, so coherent custom bundles are fixed points of loading.
+  // Bundles with no boolean height stay null throughout.
   {
     const tierFlags = ["near_high", "close_mid", "open_mid", "near_low"];
-    const heightTouched = explicit && ["high", "low", ...tierFlags].some((name) => typeof explicit[name] === "boolean");
-    if (heightTouched) {
-      if (explicit.near_high === true) {
-        bundle.high = true;
-        bundle.low = false;
-        bundle.near_low = false;
-        bundle.close_mid = false;
-        bundle.open_mid = false;
-      } else if (explicit.near_low === true) {
-        bundle.low = true;
-        bundle.high = false;
-        bundle.near_high = false;
-        bundle.close_mid = false;
-        bundle.open_mid = false;
-      } else if (explicit.close_mid === true) {
-        bundle.high = false;
-        bundle.low = false;
-        bundle.near_high = false;
-        bundle.open_mid = false;
-        bundle.near_low = false;
-      } else if (explicit.open_mid === true) {
-        bundle.high = false;
-        bundle.near_high = false;
-        bundle.close_mid = false;
-        bundle.near_low = false;
-        if (typeof explicit.low === "boolean") bundle.low = explicit.low;
-      } else {
-        if (explicit.high === true) {
-          bundle.low = false;
-          bundle.near_low = false;
-          bundle.close_mid = false;
-          bundle.open_mid = false;
-          bundle.near_high = bundle.atr === false;
-        } else if (explicit.high === false) {
-          bundle.near_high = false;
-        }
-        if (explicit.low === true && explicit.high !== true) {
-          bundle.high = false;
-          bundle.near_high = false;
-          bundle.close_mid = false;
-          if (bundle.atr === false && bundle.central === true) {
-            bundle.open_mid = true;
-            bundle.near_low = false;
-          } else if (bundle.atr === false) {
-            bundle.near_low = true;
-            bundle.open_mid = false;
-          } else {
-            bundle.near_low = false;
-            bundle.open_mid = false;
-          }
-        } else if (explicit.low === false && explicit.high !== true) {
-          bundle.near_low = false;
-        }
-      }
+    const isBool = (record, name) => record != null && typeof record[name] === "boolean";
+    const complete =
+      explicit != null &&
+      ["high", "low", ...tierFlags].every((name) => isBool(explicit, name));
+    // Priority when several tier terms are true at once:
+    const tierWinner =
+      ["near_high", "near_low", "close_mid", "open_mid"].find((name) => explicit?.[name] === true) || null;
+    const legacyTouched =
+      explicit != null &&
+      ["high", "low", "atr", "back", "central", "round", "rhotic"].some((name) => isBool(explicit, name));
+    const vowelLike = isBool(bundle, "high") || isBool(bundle, "low");
+    if (tierWinner === "near_high") {
+      bundle.high = true;
+      bundle.low = false;
+      bundle.near_low = false;
+      bundle.close_mid = false;
+      bundle.open_mid = false;
+    } else if (tierWinner === "near_low") {
+      bundle.low = true;
+      bundle.high = false;
+      bundle.near_high = false;
+      bundle.close_mid = false;
+      bundle.open_mid = false;
+    } else if (tierWinner === "close_mid") {
+      bundle.high = false;
+      bundle.low = false;
+      bundle.near_high = false;
+      bundle.open_mid = false;
+      bundle.near_low = false;
+    } else if (tierWinner === "open_mid") {
+      bundle.high = false;
+      bundle.near_high = false;
+      bundle.close_mid = false;
+      bundle.near_low = false;
+      if (isBool(explicit, "low")) bundle.low = explicit.low;
+    } else if (!complete && legacyTouched && vowelLike) {
+      // Re-derive against the back/central values as the back/central block
+      // below will leave them (an explicit [+back] clears central first),
+      // so e.g. ɐ[+back] lands on ɑ rather than a near-open back bundle.
+      let effectiveBack = bundle.back;
+      let effectiveCentral = bundle.central;
+      if (effectiveCentral === true && explicit?.back !== true) effectiveBack = false;
+      else if (effectiveBack === true) effectiveCentral = false;
+      applyHeightTier(bundle, heightTierForLegacy({ ...bundle, back: effectiveBack, central: effectiveCentral }));
     } else {
       if (bundle.near_high === true) bundle.high = true;
       if (bundle.near_low === true) bundle.low = true;
     }
-    if (bundle.high === true || bundle.high === false || bundle.low === true || bundle.low === false) {
+    // Exclusivity repair for records no branch above fully resolved
+    // (complete-but-incoherent saves, untouched partial bundles): keep
+    // the highest-priority true tier, and never keep high and low both.
+    const trueTiers = ["near_high", "near_low", "close_mid", "open_mid"].filter(
+      (name) => bundle[name] === true
+    );
+    for (const name of trueTiers.slice(1)) bundle[name] = false;
+    if (bundle.high === true && bundle.low === true) {
+      if (bundle.near_low === true || bundle.open_mid === true) {
+        bundle.high = false;
+        bundle.near_high = false;
+      } else {
+        bundle.low = false;
+        bundle.near_low = false;
+      }
+    }
+    if (vowelLike || isBool(bundle, "high") || isBool(bundle, "low")) {
       for (const name of tierFlags) {
         if (bundle[name] === null || bundle[name] === undefined) bundle[name] = false;
       }
@@ -913,7 +963,7 @@ function setHeightTier(bundle, tier) {
   bundle.low = tier === "near-open" || tier === "open";
 }
 
-function applyModifier(bundle, char) {
+function applyModifier(bundle, char, explicitOut = null) {
   if (char === "\u031D" || char === "\u031E") {
     // Raised/lowered: one tier step toward close/open, clamped at the
     // chart edges. A segment with no height tier (a consonant) is unchanged
@@ -929,6 +979,11 @@ function applyModifier(bundle, char) {
   const delta = MODIFIER_DELTAS[char];
   if (!delta) return false;
   Object.assign(bundle, delta);
+  // Record what this mark set so canonicalize can tell a place-changing
+  // diacritic (t̪, θ̼) from an inherited trio, and a legacy-field diacritic
+  // (̘ ATR) from an untouched tier — the same signal applyFeatureTerms
+  // passes for rule deltas.
+  if (explicitOut) Object.assign(explicitOut, delta);
   return true;
 }
 
@@ -957,13 +1012,14 @@ function deriveFromParts(base, modifiers) {
   const source = IPA_FEATURES[soundKey(base)];
   if (!source) return null;
   const bundle = cloneBundle(source);
+  const explicit = {};
   for (const char of modifiers) {
-    if (applyModifier(bundle, char)) continue;
+    if (applyModifier(bundle, char, explicit)) continue;
     if (IGNORED_MARKS.has(char)) continue;
     if (/\p{M}/u.test(char)) return null;
     return null;
   }
-  return canonicalizeBundle(bundle);
+  return canonicalizeBundle(bundle, explicit);
 }
 
 function deriveContour(sound) {
@@ -1112,12 +1168,22 @@ function searchSynthesis(base, bundle, target, modifiers, start, depth) {
   for (let index = start; index < SYNTHESIS_MODIFIERS.length; index += 1) {
     const { char, delta } = SYNTHESIS_MODIFIERS[index];
     if (!modifierFits(bundle, target, delta)) continue;
-    const next = canonicalizeBundle({ ...bundle, ...delta });
+    const next = canonicalizeBundle({ ...bundle, ...delta }, delta);
     if (featureDistance(next, bundle) === 0) continue;
     const result = searchSynthesis(base, next, target, [...modifiers, char], index, depth - 1);
     if (result) return result;
   }
   return null;
+}
+
+const LENGTH_MARKS_TO_STRIP = new Set(["ː", "ˑ", "˘", "\u0306", "\u0304"]);
+
+function strippedLengthBase(sound) {
+  const stripped = [...sound.normalize("NFD")]
+    .filter((char) => !LENGTH_MARKS_TO_STRIP.has(char))
+    .join("")
+    .normalize("NFC");
+  return stripped && stripped !== sound ? stripped : null;
 }
 
 export function synthesizeFeatureSound(baseSound, target, resolver) {
@@ -1152,6 +1218,11 @@ export function synthesizeFeatureSound(baseSound, target, resolver) {
   // nasalized vowel is ãː, a palatalized stop is tʲ. Two marks cover the
   // common combinations without a combinatorial explosion.
   const bases = [];
+  // A length-marked source (aː, aˑ, ā) is tried stripped of its length
+  // marks first, so a target in another tier spells cleanly (aː > [+extra_short]
+  // synthesizes ă, not the stacked aː̆ that would still read as heavy).
+  const strippedSource = sourceKey ? strippedLengthBase(sourceKey) : null;
+  if (strippedSource && lookup(strippedSource)) bases.push(strippedSource);
   if (sourceKey) bases.push(sourceKey);
   for (const sound of Object.keys(IPA_FEATURES)) {
     const bundle = lookup(sound);
@@ -1360,6 +1431,12 @@ export function parseFeatureBundleText(text, options = {}) {
   return { ok: true, terms: classified.terms, source: classified.source };
 }
 
+const FEAT4_FEATURES = [
+  "strident", "distributed", "apical", "laminal",
+  "near_high", "close_mid", "open_mid", "near_low",
+  "half_long", "extra_short",
+];
+
 export function normalizeFeatureOverrides(raw) {
   const result = {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return result;
@@ -1368,7 +1445,20 @@ export function normalizeFeatureOverrides(raw) {
     if (!key || !bundle || typeof bundle !== "object" || Array.isArray(bundle)) continue;
     // Preserve unknown bundle keys for forward compatibility; normalized
     // feature values win over stale or malformed ones.
-    result[key] = { ...bundle, ...normalizeBundle(bundle) };
+    const normalized = normalizeBundle(bundle);
+    // A pre-feat-4 bundle lacks the new keys entirely; fill those —
+    // absence only, never an explicit value — from the curated derivation
+    // of the symbol itself, so an overridden s stays [+strident] and an
+    // overridden ɿ stays [+apical] after migration.
+    const derived = deriveIpaFeatures(key);
+    if (derived) {
+      for (const name of FEAT4_FEATURES) {
+        if (!Object.prototype.hasOwnProperty.call(bundle, name) && name in derived) {
+          normalized[name] = derived[name];
+        }
+      }
+    }
+    result[key] = { ...bundle, ...normalized };
   }
   return result;
 }

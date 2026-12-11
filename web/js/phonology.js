@@ -57,6 +57,7 @@ function isSegmentModifier(char) {
   if (!char) return false;
   const code = char.codePointAt(0);
   if (code === 0x02bc || code === 0x207f) return true;
+  if (code === 0x02d8) return true; // spacing breve (extra-short), past the ˑ block
   if (code >= 0x02e0 && code <= 0x02e4) return true;
   return code >= 0x02b0 && code <= 0x02d1 && code !== 0x02c8 && code !== 0x02cc;
 }
