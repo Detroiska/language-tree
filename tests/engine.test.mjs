@@ -4237,11 +4237,7 @@ const documentedIpaCollisions = new Set(
     ["ʊ", "ɷ"],
     ["ɘ", "ᴇ"],
     ["ɐ", "ᴀ"],
-    ["ᵻ", "ɿ"],
-    ["ᵻ", "ʅ"],
     ["ɿ", "ʅ"],
-    ["ᵿ", "ʮ"],
-    ["ᵿ", "ʯ"],
     ["ʮ", "ʯ"],
   ].map((pair) => [...pair].sort().join("|"))
 );
@@ -4509,6 +4505,136 @@ truthy(
   featureDistance(resolver.bundleFor("a"), resolver.bundleFor("ā")) > 0
 );
 
+// ---- 4a: strident / distributed / apical / laminal and diacritic bundles --
+// Definitions used here: [+strident] is a sibilant obstruent (s z ʃ ʒ ɕ ʑ ʂ ʐ
+// and their affricates); [+distributed] is the laminal coronal value (dental
+// and postalveolar), [−distributed] the apical one (alveolar and retroflex).
+// The coronal trio is undefined (null) outside coronal consonants, except
+// that the syllabic apical vowels carry [+apical].
+equal("sibilant fricatives are strident", resolver.bundleFor("s").strident, true);
+equal("postalveolar sibilants are strident", resolver.bundleFor("ʒ").strident, true);
+equal("retroflex sibilants are strident", resolver.bundleFor("ʂ").strident, true);
+equal("sibilant affricates are strident", resolver.bundleFor("t͡ʃ").strident, true);
+equal("non-sibilant fricatives are not strident", resolver.bundleFor("f").strident, false);
+equal("dental fricatives are not strident", resolver.bundleFor("θ").strident, false);
+equal("lateral fricatives are not strident", resolver.bundleFor("ɬ").strident, false);
+equal("stops are not strident", resolver.bundleFor("t").strident, false);
+equal(
+  "strident queries select sibilants and their affricates",
+  featureMembers(["s", "z", "ʃ", "t͡s", "f", "θ", "t", "x"], resolver, [
+    { kind: "bool", feature: "strident", value: true },
+  ]),
+  ["s", "z", "ʃ", "t͡s"]
+);
+equal(
+  "dental consonants are distributed and laminal",
+  [resolver.bundleFor("θ").distributed, resolver.bundleFor("θ").laminal, resolver.bundleFor("θ").apical],
+  [true, true, false]
+);
+equal(
+  "alveolar consonants are apical, not distributed",
+  [resolver.bundleFor("s").distributed, resolver.bundleFor("s").laminal, resolver.bundleFor("s").apical],
+  [false, false, true]
+);
+equal(
+  "postalveolar consonants are distributed and laminal",
+  [resolver.bundleFor("ʃ").distributed, resolver.bundleFor("ʃ").laminal, resolver.bundleFor("ʃ").apical],
+  [true, true, false]
+);
+equal(
+  "retroflex consonants are apical, not distributed",
+  [resolver.bundleFor("ʂ").distributed, resolver.bundleFor("ʂ").laminal, resolver.bundleFor("ʂ").apical],
+  [false, false, true]
+);
+equal(
+  "the coronal trio is not applicable to non-coronals or vowels",
+  [
+    resolver.bundleFor("k").apical,
+    resolver.bundleFor("p").distributed,
+    resolver.bundleFor("a").apical,
+    resolver.bundleFor("a").laminal,
+  ],
+  [null, null, null, null]
+);
+equal(
+  "a laminal delta on an alveolar keeps the trio coherent",
+  (() => {
+    const delta = applyFeatureTerms(resolver.bundleFor("t"), [
+      { kind: "bool", feature: "laminal", value: true },
+    ]);
+    return [delta.bundle.apical, delta.bundle.distributed, delta.bundle.laminal];
+  })(),
+  [false, true, true]
+);
+equal(
+  "a place change recomputes the coronal trio",
+  (() => {
+    const delta = applyFeatureTerms(resolver.bundleFor("t"), [
+      { kind: "cat", feature: "place", value: "postalveolar" },
+    ]);
+    return [delta.bundle.place, delta.bundle.apical, delta.bundle.laminal, delta.bundle.distributed];
+  })(),
+  ["postalveolar", false, true, true]
+);
+truthy(
+  "the apical vowels no longer collide with the lax near-high vowels",
+  featureDistance(resolver.bundleFor("ᵻ"), resolver.bundleFor("ɿ")) > 0 &&
+    featureDistance(resolver.bundleFor("ᵿ"), resolver.bundleFor("ʮ")) > 0
+);
+equal("the apical vowels carry apical", resolver.bundleFor("ɿ").apical, true);
+equal("the lax near-high vowels are not apical", resolver.bundleFor("ᵻ").apical, null);
+truthy(
+  "every agreed 4a diacritic yields a bundle",
+  [
+    "a\u0318",
+    "a\u0319",
+    "t\u033A",
+    "t\u033B",
+    "u\u0339",
+    "u\u031C",
+    "t\u033C",
+  ].every((sound) => resolver.bundleFor(sound) !== null)
+);
+equal("advanced tongue root is +ATR", resolver.bundleFor("a\u0318").atr, true);
+equal("retracted tongue root is −ATR", resolver.bundleFor("a\u0319").atr, false);
+equal(
+  "the apical diacritic marks apical against the place default",
+  [resolver.bundleFor("θ\u033A").apical, resolver.bundleFor("θ\u033A").laminal],
+  [true, false]
+);
+equal(
+  "the laminal diacritic marks laminal against the place default",
+  [resolver.bundleFor("t\u033B").laminal, resolver.bundleFor("t\u033B").apical],
+  [true, false]
+);
+truthy(
+  "more and less rounded change the rounding value",
+  resolver.bundleFor("u\u031C").round === false && resolver.bundleFor("a\u0339").round === true
+);
+equal("the linguolabial diacritic changes place", resolver.bundleFor("t\u033C").place, "linguolabial");
+truthy(
+  "a derived affricate keeps the release strident value",
+  resolver.bundleFor("t͡sʰ")?.strident === true
+);
+equal(
+  "an old-shape override gains the new features from its place",
+  (() => {
+    const bundle = createFeatureResolver({ t: { voice: true, place: "alveolar" } }).bundleFor("t");
+    return [bundle.apical, bundle.laminal, bundle.distributed, bundle.strident];
+  })(),
+  [true, false, false, false]
+);
+equal(
+  "a strident query works as a rule input",
+  featureApply("[+strident] > ∅ / _ #", "as"),
+  { out: "a" }
+);
+equal(
+  "an apical query works as a rule input",
+  featureApply("[+apical] > ∅ / _ #", "at"),
+  { out: "a" }
+);
+
 const lowFrontCtx = contextForInventory({
   consonants: makeChart(["Plosive"], ["Bilabial"], [["Plosive", "Bilabial", ["p"]]]),
   vowels: makeChart(
@@ -4708,6 +4834,9 @@ truthy(
     (row) => row.phoneme === "p" && row.allophone === "pʰ"
   )
 );
+
+const laminalSurface = surfaceForForm("at", allophonyFor(["t > [+laminal]"]), "only");
+equal("allophony synthesizes the laminal diacritic", laminalSurface.text, "at\u033B");
 
 const assimilatedSurface = surfaceForForm(
   "anka",

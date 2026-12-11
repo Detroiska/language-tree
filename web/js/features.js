@@ -15,6 +15,20 @@
 // are derived queries. Changing place therefore produces a coherent bundle
 // (n with place=velar resolves to ŋ), instead of leaving stale alveolar
 // features behind.
+//
+// Coronal articulator features (4a definitions):
+// - `strident`: a sibilant obstruent — high-intensity turbulent noise directed
+//   at the teeth: s z ʃ ʒ ɕ ʑ ʂ ʐ and the affricates built from them. Every
+//   other segment is [−strident] in this lean inventory, lateral fricatives
+//   included.
+// - `distributed` / `laminal`: the same dimension under its traditional and
+//   intuitive names. It is true for laminal coronals (dental, postalveolar),
+//   where the tongue blade forms a long constriction, and false for apical
+//   coronals (alveolar, retroflex), where the tongue tip forms a short one.
+// - `apical`: the negation of `laminal` for coronals. The trio is not
+//   applicable (null) outside coronal consonants, except that the syllabic
+//   apical vowels ɿ ʅ ʮ ʯ carry [+apical]. Linguolabial is a `place` value
+//   (tongue tip against the upper lip), coronal and apical by default.
 
 export const FEATURE_DEFINITIONS = {
   // Major class and manner.
@@ -22,6 +36,7 @@ export const FEATURE_DEFINITIONS = {
   consonantal: { type: "boolean", label: "consonantal" },
   sonorant: { type: "boolean", label: "sonorant" },
   continuant: { type: "boolean", label: "continuant" },
+  strident: { type: "boolean", label: "strident" },
   nasal: { type: "boolean", label: "nasal" },
   lateral: { type: "boolean", label: "lateral" },
   trill: { type: "boolean", label: "trill" },
@@ -54,11 +69,18 @@ export const FEATURE_DEFINITIONS = {
       "pharyngeal",
       "glottal",
       "labiovelar",
+      "linguolabial",
     ],
   },
   anterior: { type: "boolean", label: "anterior" },
-  labial: { type: "derived", from: "place", values: ["bilabial", "labiodental", "labiovelar"] },
-  coronal: { type: "derived", from: "place", values: ["dental", "alveolar", "postalveolar", "retroflex"] },
+  // Coronal articulator trio. `laminal` and `distributed` are one dimension
+  // (see the header comment); `apical` is its negation. All three are null on
+  // non-coronals, except [+apical] on the syllabic apical vowels.
+  distributed: { type: "boolean", label: "distributed" },
+  apical: { type: "boolean", label: "apical" },
+  laminal: { type: "boolean", label: "laminal" },
+  labial: { type: "derived", from: "place", values: ["bilabial", "labiodental", "labiovelar", "linguolabial"] },
+  coronal: { type: "derived", from: "place", values: ["dental", "alveolar", "postalveolar", "retroflex", "linguolabial"] },
   dorsal: { type: "derived", from: "place", values: ["palatal", "velar", "uvular", "labiovelar"] },
   radical: { type: "derived", from: "place", values: ["pharyngeal"] },
   laryngeal: { type: "derived", from: "place", values: ["glottal"] },
@@ -91,6 +113,10 @@ const FEATURE_ALIASES = {
   son: "sonorant",
   syl: "syllabic",
   lat: "lateral",
+  strid: "strident",
+  distr: "distributed",
+  apic: "apical",
+  lam: "laminal",
   sg: "spread_glottis",
   cg: "constricted_glottis",
   hi: "high",
@@ -107,14 +133,16 @@ const FEATURE_ALIASES = {
 };
 
 const DEFAULT_BOOLEAN_FEATURES = new Set([
-  "syllabic", "consonantal", "sonorant", "continuant", "nasal", "lateral",
+  "syllabic", "consonantal", "sonorant", "continuant", "strident", "nasal", "lateral",
   "trill", "tap", "delayed_release", "prenasalized", "click", "implosive",
   "voice", "spread_glottis", "constricted_glottis", "long", "rhotic",
   "labialized", "palatalized", "velarized", "pharyngealized",
 ]);
 
-const CORONAL_PLACES = new Set(["dental", "alveolar", "postalveolar", "retroflex"]);
-const ANTERIOR_PLACES = new Set(["dental", "alveolar"]);
+const CORONAL_PLACES = new Set(["dental", "alveolar", "postalveolar", "retroflex", "linguolabial"]);
+const ANTERIOR_PLACES = new Set(["dental", "alveolar", "linguolabial"]);
+// Laminal places carry [+distributed]; the other coronal places are apical.
+const LAMINAL_PLACES = new Set(["dental", "postalveolar"]);
 
 const TIE_PRIMARY = "\u0361";
 const TIE_SECONDARY = "\u035C";
@@ -240,6 +268,50 @@ function canonicalizeBundle(input, explicit = null) {
     bundle.anterior = null;
   }
 
+  // Coronal trio: `distributed` and `laminal` are the same dimension and
+  // `apical` is its negation, so canonicalizing writes all three from one
+  // value. The source of that value, in priority order: an explicit trio
+  // term (a diacritic, a delta, or a saved override); a place assignment in
+  // the same operation, which recomputes the trio for the new place; a
+  // coherent trio already on the bundle (diacritics applied before this
+  // pass); otherwise the place default. Outside coronal consonants the trio
+  // is not applicable, except [+apical] on syllabic apical vowels.
+  if (CORONAL_PLACES.has(bundle.place)) {
+    let laminalValue = null;
+    if (explicit && (explicit.laminal === true || explicit.laminal === false)) {
+      laminalValue = explicit.laminal;
+    } else if (explicit && (explicit.distributed === true || explicit.distributed === false)) {
+      laminalValue = explicit.distributed;
+    } else if (explicit && (explicit.apical === true || explicit.apical === false)) {
+      laminalValue = !explicit.apical;
+    } else if (explicit && Object.prototype.hasOwnProperty.call(explicit, "place")) {
+      laminalValue = LAMINAL_PLACES.has(bundle.place);
+    } else if (bundle.laminal === true || bundle.laminal === false) {
+      laminalValue = bundle.laminal;
+    } else if (bundle.distributed === true || bundle.distributed === false) {
+      laminalValue = bundle.distributed;
+    } else if (bundle.apical === true || bundle.apical === false) {
+      laminalValue = !bundle.apical;
+    } else {
+      laminalValue = LAMINAL_PLACES.has(bundle.place);
+    }
+    bundle.distributed = laminalValue;
+    bundle.laminal = laminalValue;
+    bundle.apical = !laminalValue;
+  } else if (
+    bundle.syllabic === true &&
+    bundle.place === null &&
+    (explicit?.apical === true || bundle.apical === true)
+  ) {
+    bundle.distributed = false;
+    bundle.laminal = false;
+    bundle.apical = true;
+  } else {
+    bundle.distributed = null;
+    bundle.apical = null;
+    bundle.laminal = null;
+  }
+
   // Central and back describe the same axis. An explicit back assignment must
   // win over an inherited central value: without the `explicit` guard,
   // `ə > [+back]` set back=true and then erased it because central was still
@@ -257,6 +329,7 @@ const STOP_BASE = {
   consonantal: true,
   sonorant: false,
   continuant: false,
+  strident: false,
   nasal: false,
   lateral: false,
   trill: false,
@@ -398,9 +471,9 @@ function v(height, backness, rounded, patch = {}) {
 // A few pairs intentionally share a bundle because they are glyph or
 // notational variants that this feature inventory does not distinguish:
 // ɐ/ᴀ, ɘ/ᴇ, ɪ/ɩ, ʊ/ɷ, g/ɡ, the affricate glyphs ʈ͡ʂ/t͡ʂ and ɖ͡ʐ/d͡ʐ,
-// the prenasalized glyphs ŋ͡g/ŋ͡ɡ, and the apical vowels, which overlap both
-// each other (ɿ/ʅ, ʮ/ʯ) and the lax near-high vowels (ᵻ/ɿ, ᵻ/ʅ, ᵿ/ʮ,
-// ᵿ/ʯ) because this inventory has no apical or epiglottal features.
+// the prenasalized glyphs ŋ͡g/ŋ͡ɡ, and the apical vowel pairs (ɿ/ʅ, ʮ/ʯ),
+// which share [+apical] and differ only in the dental/retroflex detail this
+// inventory does not record.
 // Charting both members still makes a feature target ambiguous; prefer one
 // spelling or give one of them an override when a real contrast is intended.
 export const IPA_FEATURES = {
@@ -445,14 +518,14 @@ export const IPA_FEATURES = {
   v: fricative("labiodental", true),
   θ: fricative("dental"),
   ð: fricative("dental", true),
-  s: fricative("alveolar"),
-  z: fricative("alveolar", true),
-  ʃ: fricative("postalveolar"),
-  ʒ: fricative("postalveolar", true),
-  ɕ: fricative("postalveolar", false, { palatalized: true }),
-  ʑ: fricative("postalveolar", true, { palatalized: true }),
-  ʂ: fricative("retroflex"),
-  ʐ: fricative("retroflex", true),
+  s: fricative("alveolar", false, { strident: true }),
+  z: fricative("alveolar", true, { strident: true }),
+  ʃ: fricative("postalveolar", false, { strident: true }),
+  ʒ: fricative("postalveolar", true, { strident: true }),
+  ɕ: fricative("postalveolar", false, { palatalized: true, strident: true }),
+  ʑ: fricative("postalveolar", true, { palatalized: true, strident: true }),
+  ʂ: fricative("retroflex", false, { strident: true }),
+  ʐ: fricative("retroflex", true, { strident: true }),
   ç: fricative("palatal"),
   ʝ: fricative("palatal", true),
   x: fricative("velar"),
@@ -487,14 +560,14 @@ export const IPA_FEATURES = {
   ʟ: lateral("velar"),
 
   // Affricates.
-  "t͡s": affricate("alveolar"),
-  "d͡z": affricate("alveolar", true),
-  "t͡ʃ": affricate("postalveolar"),
-  "d͡ʒ": affricate("postalveolar", true),
-  "t͡ɕ": affricate("postalveolar", false, { palatalized: true }),
-  "d͡ʑ": affricate("postalveolar", true, { palatalized: true }),
-  "ʈ͡ʂ": affricate("retroflex"),
-  "ɖ͡ʐ": affricate("retroflex", true),
+  "t͡s": affricate("alveolar", false, { strident: true }),
+  "d͡z": affricate("alveolar", true, { strident: true }),
+  "t͡ʃ": affricate("postalveolar", false, { strident: true }),
+  "d͡ʒ": affricate("postalveolar", true, { strident: true }),
+  "t͡ɕ": affricate("postalveolar", false, { palatalized: true, strident: true }),
+  "d͡ʑ": affricate("postalveolar", true, { palatalized: true, strident: true }),
+  "ʈ͡ʂ": affricate("retroflex", false, { strident: true }),
+  "ɖ͡ʐ": affricate("retroflex", true, { strident: true }),
   "t͡θ": affricate("dental"),
   "d͡ð": affricate("dental", true),
   "p͡f": affricate("labiodental"),
@@ -505,8 +578,8 @@ export const IPA_FEATURES = {
   "ɡ͡ɣ": affricate("velar", true),
   "q͡χ": affricate("uvular"),
   "ɢ͡ʁ": affricate("uvular", true),
-  "t͡ʂ": affricate("retroflex"),
-  "d͡ʐ": affricate("retroflex", true),
+  "t͡ʂ": affricate("retroflex", false, { strident: true }),
+  "d͡ʐ": affricate("retroflex", true, { strident: true }),
   "c͡ç": affricate("palatal"),
   "ɟ͡ʝ": affricate("palatal", true),
 
@@ -552,21 +625,21 @@ export const IPA_FEATURES = {
   "kʼ": ejective("velar"),
   "qʼ": ejective("uvular"),
   "fʼ": ejectiveFricative("labiodental"),
-  "sʼ": ejectiveFricative("alveolar"),
-  "ʃʼ": ejectiveFricative("postalveolar"),
+  "sʼ": ejectiveFricative("alveolar", { strident: true }),
+  "ʃʼ": ejectiveFricative("postalveolar", { strident: true }),
   "xʼ": ejectiveFricative("velar"),
   "ɸʼ": ejectiveFricative("bilabial"),
   "θʼ": ejectiveFricative("dental"),
   "ɬʼ": ejectiveFricative("alveolar", { lateral: true }),
   "çʼ": ejectiveFricative("palatal"),
-  "ʂʼ": ejectiveFricative("retroflex"),
-  "ɕʼ": ejectiveFricative("postalveolar", { palatalized: true }),
-  "t͡sʼ": ejective("alveolar", { delayed_release: true }),
-  "t͡ʃʼ": ejective("postalveolar", { delayed_release: true }),
+  "ʂʼ": ejectiveFricative("retroflex", { strident: true }),
+  "ɕʼ": ejectiveFricative("postalveolar", { palatalized: true, strident: true }),
+  "t͡sʼ": ejective("alveolar", { delayed_release: true, strident: true }),
+  "t͡ʃʼ": ejective("postalveolar", { delayed_release: true, strident: true }),
   "t͡θʼ": ejective("dental", { delayed_release: true }),
   "t͡ɬʼ": ejective("alveolar", { delayed_release: true, lateral: true }),
-  "t͡ɕʼ": ejective("postalveolar", { delayed_release: true, palatalized: true }),
-  "t͡ʂʼ": ejective("retroflex", { delayed_release: true }),
+  "t͡ɕʼ": ejective("postalveolar", { delayed_release: true, palatalized: true, strident: true }),
+  "t͡ʂʼ": ejective("retroflex", { delayed_release: true, strident: true }),
   "k͡xʼ": ejective("velar", { delayed_release: true }),
   "q͡χʼ": ejective("uvular", { delayed_release: true }),
 
@@ -609,10 +682,10 @@ export const IPA_FEATURES = {
   ɷ: v("near-high", "back", true, { atr: false }),
   ᴀ: v("low", "central", false),
   ᴇ: v("mid", "central", false),
-  ɿ: v("high", "central", false, { atr: false }),
-  ʅ: v("high", "central", false, { atr: false }),
-  ʮ: v("high", "central", true, { atr: false }),
-  ʯ: v("high", "central", true, { atr: false }),
+  ɿ: v("high", "central", false, { atr: false, apical: true }),
+  ʅ: v("high", "central", false, { atr: false, apical: true }),
+  ʮ: v("high", "central", true, { atr: false, apical: true }),
+  ʯ: v("high", "central", true, { atr: false, apical: true }),
 };
 
 const MODIFIER_DELTAS = {
@@ -637,6 +710,17 @@ const MODIFIER_DELTAS = {
   "\u032F": { syllabic: false },
   "\u031A": {},
   "\u0330": { constricted_glottis: true },
+  // Advanced/retracted tongue root is the diacritic spelling of ∓ATR.
+  "\u0318": { atr: true },
+  "\u0319": { atr: false },
+  // More/less rounded are the relative spellings of ∓round.
+  "\u0339": { round: true },
+  "\u031C": { round: false },
+  // Apical/laminal diacritics set the whole coronal trio coherently.
+  "\u033A": { apical: true, laminal: false, distributed: false },
+  "\u033B": { apical: false, laminal: true, distributed: true },
+  // Linguolabial is articulated against the upper lip: its own place.
+  "\u033C": { place: "linguolabial" },
   // A macron is the common ASCII-friendly way to write a long vowel.
   "\u0304": { long: true },
   "\u0301": {},
@@ -737,6 +821,10 @@ function deriveContour(sound) {
       place: second.place,
       delayed_release: true,
       continuant: false,
+      strident: second.strident,
+      distributed: second.distributed,
+      apical: second.apical,
+      laminal: second.laminal,
       voice: second.voice,
       anterior: second.anterior,
       // The release carries the laryngeal setting and secondary articulation:
